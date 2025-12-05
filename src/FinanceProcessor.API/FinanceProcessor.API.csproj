@@ -1,0 +1,30 @@
+﻿<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="AutoMapper" Version="15.1.0" />
+    <PackageReference Include="Aspire.Azure.Storage.Blobs" Version="13.0.1" />
+    <PackageReference Include="Asp.Versioning.Mvc.ApiExplorer" Version="8.1.0" />
+    <PackageReference Include="Swashbuckle.AspNetCore" Version="9.0.6" />
+	  <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.0">
+		  <PrivateAssets>all</PrivateAssets>
+		  <IncludeAssets>runtime; build; native; analyzers; buildtransitive</IncludeAssets>
+	  </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\FinanceProcessor.Domain\FinanceProcessor.Domain.csproj" />
+    <ProjectReference Include="..\FinanceProcessor.Application\FinanceProcessor.Application.csproj" />
+    <ProjectReference Include="..\FinanceProcessor.Infrastructure.Core\FinanceProcessor.Infrastructure.Core.csproj" />
+    <ProjectReference Include="..\FinanceProcessor.Infrastructure.CrossCutting.Kafka\FinanceProcessor.Infrastructure.CrossCutting.Kafka.csproj" />
+    <ProjectReference Include="..\FinanceProcessor.Infrastructure.CrossCutting.StorageAccount\FinanceProcessor.Infrastructure.CrossCutting.StorageAccount.csproj" />
+    <ProjectReference Include="..\FinanceProcessor.Infrastructure.Data\FinanceProcessor.Infrastructure.Data.csproj" />
+    <ProjectReference Include="..\FinanceProcessor.ServiceDefaults\FinanceProcessor.ServiceDefaults.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,28 @@
+﻿<Project Sdk="Microsoft.NET.Sdk.Worker">
+	<PropertyGroup>
+		<TargetFramework>net10.0</TargetFramework>
+		<Nullable>enable</Nullable>
+		<ImplicitUsings>enable</ImplicitUsings>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<PackageReference Include="Confluent.Kafka" Version="2.12.0" />
+		<PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.0">
+			<IncludeAssets>runtime; build; native; analyzers; buildtransitive</IncludeAssets>
+			<PrivateAssets>all</PrivateAssets>
+		</PackageReference>
+		<PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.0" />
+		<PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.0" />
+		<PackageReference Include="CsvHelper" Version="33.1.0" />
+	</ItemGroup>
+
+	<ItemGroup>
+	  <ProjectReference Include="..\FinanceProcessor.Domain\FinanceProcessor.Domain.csproj" />
+	  <ProjectReference Include="..\FinanceProcessor.Application\FinanceProcessor.Application.csproj" />
+	  <ProjectReference Include="..\FinanceProcessor.Infrastructure.Core\FinanceProcessor.Infrastructure.Core.csproj" />
+	  <ProjectReference Include="..\FinanceProcessor.Infrastructure.CrossCutting.Kafka\FinanceProcessor.Infrastructure.CrossCutting.Kafka.csproj" />
+	  <ProjectReference Include="..\FinanceProcessor.Infrastructure.CrossCutting.StorageAccount\FinanceProcessor.Infrastructure.CrossCutting.StorageAccount.csproj" />
+	  <ProjectReference Include="..\FinanceProcessor.Infrastructure.Data\FinanceProcessor.Infrastructure.Data.csproj" />
+	  <ProjectReference Include="..\FinanceProcessor.ServiceDefaults\FinanceProcessor.ServiceDefaults.csproj" />
+	</ItemGroup>
+</Project>

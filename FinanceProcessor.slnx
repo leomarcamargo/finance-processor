@@ -1,0 +1,30 @@
+<Solution>
+  <Folder Name="/API/">
+    <Project Path="src/FinanceProcessor.API/FinanceProcessor.API.csproj" />
+  </Folder>
+  <Folder Name="/AppHost/">
+    <Project Path="src/FinanceProcessor.AppHost/FinanceProcessor.AppHost.csproj" />
+  </Folder>
+  <Folder Name="/Application/">
+    <Project Path="src/FinanceProcessor.Application/FinanceProcessor.Application.csproj" />
+  </Folder>
+  <Folder Name="/Core/">
+    <Project Path="src/FinanceProcessor.Domain/FinanceProcessor.Domain.csproj" />
+    <Project Path="src/FinanceProcessor.Infrastructure.Core/FinanceProcessor.Infrastructure.Core.csproj" />
+    <Project Path="src/FinanceProcessor.Infrastructure.CrossCutting.Kafka/FinanceProcessor.Infrastructure.CrossCutting.Kafka.csproj" />
+    <Project Path="src/FinanceProcessor.Infrastructure.CrossCutting.StorageAccount/FinanceProcessor.Infrastructure.CrossCutting.StorageAccount.csproj" Id="bab6acd2-a98f-44d6-bdd4-513648a4fa56" />
+    <Project Path="src/FinanceProcessor.Infrastructure.Data/FinanceProcessor.Infrastructure.Data.csproj" />
+  </Folder>
+  <Folder Name="/ServiceDefaults/">
+    <Project Path="src/FinanceProcessor.ServiceDefaults/FinanceProcessor.ServiceDefaults.csproj" />
+  </Folder>
+  <Folder Name="/Tests/">
+    <Project Path="test/FinanceProcessor.Tests/FinanceProcessor.Tests.csproj" />
+  </Folder>
+  <Folder Name="/UI/">
+    <Project Path="src/FinanceProcessor.Web/FinanceProcessor.Web.csproj" />
+  </Folder>
+  <Folder Name="/Workers/">
+    <Project Path="src/FinanceProcessor.Worker.DataImporter/FinanceProcessor.Worker.DataImporter.csproj" />
+  </Folder>
+</Solution>
