@@ -1,47 +1,55 @@
-﻿namespace FinanceProcessor.Web.ApiClients;
-
+﻿using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using FinanceProcessor.Application.DTOs;
 
-public class ApiClient(HttpClient httpClient)
+namespace FinanceProcessor.Web.ApiClients;
+
+/// <summary>Typed client of the Finance Processor API. The base address is resolved by Aspire service discovery.</summary>
+public sealed class ApiClient(HttpClient httpClient)
 {
-    private static readonly JsonSerializerOptions DefaultJsonOptions = new()
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
-        PropertyNameCaseInsensitive = true,
         Converters = { new JsonStringEnumConverter() }
     };
 
-    public async Task<PagedTransactionResponseDto?> GetTransactionsAsync(
+    public async Task<DashboardStatsDto> GetDashboardStatsAsync(CancellationToken cancellationToken = default) =>
+        await httpClient.GetFromJsonAsync<DashboardStatsDto>("api/v1/dashboard/stats", JsonOptions, cancellationToken)
+        ?? new DashboardStatsDto();
+
+    public async Task<PagedTransactionResponseDto> GetTransactionsAsync(
         int page = 1,
         int pageSize = 10,
-        CancellationToken cancellationToken = default)
-    {
-        var url = $"api/v1/transactions?page={page}&pageSize={pageSize}";
-        var response = await httpClient.GetAsync(url, cancellationToken);
+        CancellationToken cancellationToken = default) =>
+        await httpClient.GetFromJsonAsync<PagedTransactionResponseDto>(
+            $"api/v1/transactions?page={page}&pageSize={pageSize}", JsonOptions, cancellationToken)
+        ?? new PagedTransactionResponseDto();
 
-        response.EnsureSuccessStatusCode();
+    public async Task<PagedResponseDto<FileUploadDetailsDto>> GetFileUploadsAsync(
+        int page = 1,
+        int pageSize = 10,
+        CancellationToken cancellationToken = default) =>
+        await httpClient.GetFromJsonAsync<PagedResponseDto<FileUploadDetailsDto>>(
+            $"api/v1/file-upload?page={page}&pageSize={pageSize}", JsonOptions, cancellationToken)
+        ?? new PagedResponseDto<FileUploadDetailsDto>();
 
-        var json = await response.Content.ReadAsStringAsync(cancellationToken);
-        return JsonSerializer.Deserialize<PagedTransactionResponseDto>(json, DefaultJsonOptions);
-    }
-
+    /// <summary>Gets the details of an upload, or <see langword="null"/> when it does not exist.</summary>
     public async Task<FileUploadDetailsDto?> GetFileUploadDetailsAsync(
         Guid uploadId,
         CancellationToken cancellationToken = default)
     {
-        var response = await httpClient.GetAsync($"api/v1/file-upload/status/{uploadId}", cancellationToken);
+        using var response = await httpClient.GetAsync($"api/v1/file-upload/status/{uploadId}", cancellationToken);
+
+        if (response.StatusCode == HttpStatusCode.NotFound)
+            return null;
 
         response.EnsureSuccessStatusCode();
-
-        var json = await response.Content.ReadAsStringAsync(cancellationToken);
-        return JsonSerializer.Deserialize<FileUploadDetailsDto>(json, DefaultJsonOptions);
+        return await response.Content.ReadFromJsonAsync<FileUploadDetailsDto>(JsonOptions, cancellationToken);
     }
 
-    /// <summary>
-    /// Upload a CNAB file.
-    /// </summary>
-    public async Task<FileUploadResponseDto?> UploadFileAsync(
+    /// <summary>Uploads a CNAB file. Throws <see cref="ApiValidationException"/> when the API rejects it.</summary>
+    public async Task<FileUploadResponseDto> UploadFileAsync(
         Stream fileStream,
         string fileName,
         CancellationToken cancellationToken = default)
@@ -49,72 +57,36 @@ public class ApiClient(HttpClient httpClient)
         using var content = new MultipartFormDataContent();
         content.Add(new StreamContent(fileStream), "file", fileName);
 
-        var response = await httpClient.PostAsync("api/v1/file-upload/upload", content, cancellationToken);
+        using var response = await httpClient.PostAsync("api/v1/file-upload/upload", content, cancellationToken);
 
-        if (!response.IsSuccessStatusCode)
+        if (response.StatusCode == HttpStatusCode.BadRequest)
         {
-            var json = await response.Content.ReadAsStringAsync(cancellationToken);
-            var problemResponse = JsonSerializer.Deserialize<ValidationProblemResponse>(json, DefaultJsonOptions);
-            throw new ApiValidationException(problemResponse);
+            var problem = await response.Content.ReadFromJsonAsync<UploadProblemDetails>(JsonOptions, cancellationToken);
+            throw new ApiValidationException(problem);
         }
 
-        var responseJson = await response.Content.ReadAsStringAsync(cancellationToken);
-        return JsonSerializer.Deserialize<FileUploadResponseDto>(responseJson, DefaultJsonOptions);
-    }
-
-    /// <summary>
-    /// Get paginated list of file uploads.
-    /// </summary>
-    public async Task<PagedResponseDto<FileUploadDetailsDto>?> GetFileUploadsAsync(
-        int page = 1,
-        int pageSize = 10,
-        CancellationToken cancellationToken = default)
-    {
-        var url = $"api/v1/file-upload?page={page}&pageSize={pageSize}";
-        var response = await httpClient.GetAsync(url, cancellationToken);
-
         response.EnsureSuccessStatusCode();
-
-        var json = await response.Content.ReadAsStringAsync(cancellationToken);
-        return JsonSerializer.Deserialize<PagedResponseDto<FileUploadDetailsDto>>(json, DefaultJsonOptions);
-    }
-
-    /// <summary>
-    /// Get dashboard statistics.
-    /// </summary>
-    public async Task<DashboardStatsDto?> GetDashboardStatsAsync(CancellationToken cancellationToken = default)
-    {
-        var response = await httpClient.GetAsync("api/v1/dashboard/stats", cancellationToken);
-
-        response.EnsureSuccessStatusCode();
-
-        var json = await response.Content.ReadAsStringAsync(cancellationToken);
-        return JsonSerializer.Deserialize<DashboardStatsDto>(json, DefaultJsonOptions);
+        return await response.Content.ReadFromJsonAsync<FileUploadResponseDto>(JsonOptions, cancellationToken)
+               ?? throw new InvalidOperationException("The API returned an empty upload response.");
     }
 }
 
-public class ApiValidationException : Exception
+/// <summary>Problem Details returned by the upload endpoint when the file is rejected.</summary>
+public sealed class UploadProblemDetails
 {
-    public ValidationProblemResponse? ProblemResponse { get; }
-
-    public ApiValidationException(ValidationProblemResponse? problemResponse)
-        : base(problemResponse?.Detail ?? "Validation error")
-    {
-        ProblemResponse = problemResponse;
-    }
-}
-
-public class ValidationProblemResponse
-{
-    [JsonPropertyName("status")]
     public int Status { get; set; }
 
-    [JsonPropertyName("title")]
     public string Title { get; set; } = string.Empty;
 
-    [JsonPropertyName("detail")]
     public string Detail { get; set; } = string.Empty;
 
-    [JsonPropertyName("extensions")]
-    public Dictionary<string, object?>? Extensions { get; set; }
+    public int? InvalidRecords { get; set; }
+
+    public List<ValidationErrorDetailDto> Errors { get; set; } = [];
+}
+
+public sealed class ApiValidationException(UploadProblemDetails? problem)
+    : Exception(string.IsNullOrWhiteSpace(problem?.Detail) ? "The file was rejected by the API." : problem.Detail)
+{
+    public UploadProblemDetails? Problem { get; } = problem;
 }

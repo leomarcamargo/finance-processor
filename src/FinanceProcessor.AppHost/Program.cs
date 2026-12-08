@@ -1,5 +1,6 @@
 var builder = DistributedApplication.CreateBuilder(args);
 
+// Infrastructure
 var kafka = builder.AddKafka("kafka")
     .WithKafkaUI();
 
@@ -9,25 +10,29 @@ var sqlServer = builder.AddSqlServer("sql-server")
 var database = sqlServer.AddDatabase("database");
 
 var storage = builder.AddAzureStorage("storage")
-    .RunAsEmulator(c => c.WithLifetime(ContainerLifetime.Persistent))
+    .RunAsEmulator(emulator => emulator.WithLifetime(ContainerLifetime.Persistent))
     .AddBlobs("blobs");
 
-var api = builder.AddProject<Projects.FinanceProcessor_API>("api")
+// Applications
+var api = builder.AddDotnetProject("api", "../FinanceProcessor.API/FinanceProcessor.API.csproj")
     .WithReference(kafka)
     .WithReference(database)
     .WithReference(storage)
     .WaitFor(database)
-    .WaitFor(kafka);
+    .WaitFor(kafka)
+    .WaitFor(storage);
 
-builder.AddProject<Projects.FinanceProcessor_Web>("web")
+builder.AddDotnetProject("web", "../FinanceProcessor.Web/FinanceProcessor.Web.csproj")
     .WithReference(api)
-    .WaitFor(api);
+    .WaitFor(api)
+    .WithExternalHttpEndpoints();
 
-builder.AddProject<Projects.FinanceProcessor_Worker_DataImporter>("worker-data-importer")
+builder.AddDotnetProject("worker-data-importer", "../FinanceProcessor.Worker.DataImporter/FinanceProcessor.Worker.DataImporter.csproj")
     .WithReference(kafka)
     .WithReference(database)
     .WithReference(storage)
     .WaitFor(database)
-    .WaitFor(kafka);
+    .WaitFor(kafka)
+    .WaitFor(storage);
 
 builder.Build().Run();

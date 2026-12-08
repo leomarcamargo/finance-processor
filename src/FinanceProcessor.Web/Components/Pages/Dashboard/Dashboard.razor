@@ -1,0 +1,111 @@
+@page "/"
+@rendermode RenderModes.InteractiveServerNoPrerender
+@implements IDisposable
+@inject ApiClient Api
+@inject ILogger<Dashboard> Logger
+
+<PageTitle>Dashboard</PageTitle>
+
+<div class="page-header">
+    <div>
+        <h1>Dashboard</h1>
+        <p>Overview of the imported CNAB files and transactions.</p>
+    </div>
+    <a class="btn btn-primary" href="files/upload">Upload a file</a>
+</div>
+
+@if (_loading)
+{
+    <LoadingIndicator Message="Loading the dashboard…" />
+}
+else if (_error is not null)
+{
+    <ErrorAlert Message="@_error" OnRetry="LoadAsync" />
+}
+else if (_stats is not null && _recent is not null)
+{
+    <div class="kpis">
+        <div class="kpi kpi-primary">
+            <span>Total amount</span>
+            <strong>@MoneyFormat.Format(_stats.TotalAmount)</strong>
+        </div>
+        <div class="kpi">
+            <span>Transactions</span>
+            <strong>@_stats.TotalTransactions.ToString("N0")</strong>
+        </div>
+        <div class="kpi">
+            <span>Files uploaded</span>
+            <strong>@_stats.TotalFiles.ToString("N0")</strong>
+        </div>
+        <div class="kpi">
+            <span>Last upload</span>
+            <strong>@(_stats.LastUploadDate?.ToLocalTime().ToString("yyyy-MM-dd HH:mm") ?? "—")</strong>
+        </div>
+    </div>
+
+    <div class="toolbar">
+        <h2 class="section-title">Recent uploads</h2>
+        @if (_recent.TotalItems > 0)
+        {
+            <a href="files">View all files</a>
+        }
+    </div>
+
+    @if (_recent.Items.Count == 0)
+    {
+        <div class="empty-state">
+            <p>No files uploaded yet.</p>
+            <a class="btn btn-primary" href="files/upload">Upload the first one</a>
+        </div>
+    }
+    else
+    {
+        <FileUploadTable Uploads="_recent.Items" />
+    }
+
+    <p class="muted note">Uploaded files are imported in the background, so new transactions may take a moment to appear.</p>
+}
+
+@code {
+    private const int RecentCount = 5;
+
+    private readonly CancellationTokenSource _disposeCts = new();
+    private DashboardStatsDto? _stats;
+    private PagedResponseDto<FileUploadDetailsDto>? _recent;
+    private bool _loading = true;
+    private string? _error;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _error = null;
+
+        try
+        {
+            var stats = Api.GetDashboardStatsAsync(_disposeCts.Token);
+            var recent = Api.GetFileUploadsAsync(1, RecentCount, _disposeCts.Token);
+
+            _stats = await stats;
+            _recent = await recent;
+        }
+        catch (OperationCanceledException) when (_disposeCts.IsCancellationRequested)
+        {
+            return;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Request to the Finance Processor API failed.");
+            _error = "The dashboard could not be loaded. Check that the API is running and try again.";
+        }
+
+        _loading = false;
+    }
+
+    public void Dispose()
+    {
+        _disposeCts.Cancel();
+        _disposeCts.Dispose();
+    }
+}

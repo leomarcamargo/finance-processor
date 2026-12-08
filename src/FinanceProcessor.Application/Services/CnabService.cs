@@ -35,7 +35,7 @@ public class CnabService : ICnabService
         var result = new CnabValidationResultDto();
         var lines = fileContent.Split(["\r\n", "\r", "\n"], StringSplitOptions.None);
 
-        result.TotalLines = lines.Length;
+
         var validLines = 0;
         var invalidLines = 0;
 
@@ -66,6 +66,7 @@ public class CnabService : ICnabService
             }
         }
 
+        result.TotalLines = validLines + invalidLines;
         result.ValidLines = validLines;
         result.InvalidLines = invalidLines;
         result.IsValid = invalidLines == 0 && validLines > 0;

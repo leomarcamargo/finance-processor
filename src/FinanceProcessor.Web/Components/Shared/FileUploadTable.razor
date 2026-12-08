@@ -1,0 +1,36 @@
+<table class="data-table">
+    <thead>
+        <tr>
+            <th scope="col">File</th>
+            <th scope="col">Uploaded at</th>
+            <th scope="col" class="numeric">Size</th>
+            <th scope="col">SHA-256</th>
+            <th scope="col" class="actions">Actions</th>
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var upload in Uploads)
+        {
+            <tr @key="upload.FileUploadId">
+                <td data-label="File"><strong>@upload.FileName</strong></td>
+                <td data-label="Uploaded at">@upload.UploadedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss")</td>
+                <td data-label="Size" class="numeric">@FileSizeFormat.Format(upload.FileSizeBytes)</td>
+                <td data-label="SHA-256"><code class="hash" title="@upload.FileHash">@ShortHash(upload.FileHash)</code></td>
+                <td class="row-action">
+                    <a class="btn-icon" href="files/@upload.FileUploadId" title="View details" aria-label="View details of @upload.FileName">
+                        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M1.5 10S4.5 4 10 4s8.5 6 8.5 6-3 6-8.5 6-8.5-6-8.5-6Z" />
+                            <circle cx="10" cy="10" r="2.5" />
+                        </svg>
+                    </a>
+                </td>
+            </tr>
+        }
+    </tbody>
+</table>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<FileUploadDetailsDto> Uploads { get; set; } = [];
+
+    private static string ShortHash(string hash) => hash.Length > 12 ? hash[..12] + "…" : hash;
+}

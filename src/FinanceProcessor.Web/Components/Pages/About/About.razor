@@ -1,0 +1,40 @@
+@page "/about"
+
+<PageTitle>About</PageTitle>
+
+<div class="page-header">
+    <div>
+        <h1>About</h1>
+        <p>A distributed CNAB file processor built on .NET.</p>
+    </div>
+</div>
+
+<section class="card about">
+    <p>
+        <strong>Finance Processor</strong> imports CNAB files, the fixed-width format Brazilian banks use to exchange
+        transactions. It validates every line, stores the original file, and imports the transactions asynchronously.
+    </p>
+
+    <h2>How it works</h2>
+    <ul class="about-list">
+        <li><strong>This web application</strong> uploads the files and shows the files, the transactions, and their totals.</li>
+        <li><strong>The API</strong> validates each file, stores it in Azure Blob Storage, saves its metadata, and publishes an import request.</li>
+        <li><strong>Kafka</strong> separates the upload from the import, so a large file never blocks the user.</li>
+        <li><strong>The Data Importer worker</strong> consumes the requests, parses the files, and persists the transactions in SQL Server.</li>
+    </ul>
+
+    <h2>Architecture highlights</h2>
+    <ul class="about-list">
+        <li>Layered projects inspired by Clean Architecture, with storage and messaging behind abstractions.</li>
+        <li>.NET Aspire orchestration, with service discovery, resilience, health checks, and OpenTelemetry.</li>
+        <li>A versioned minimal API documented with OpenAPI, and errors as Problem Details.</li>
+        <li>Unit tests and integration tests that start the whole distributed application.</li>
+    </ul>
+
+    <p class="muted">.NET 11 · Aspire · Blazor · Kafka · SQL Server · Azure Blob Storage · OpenTelemetry · xUnit v3</p>
+
+    <div class="about-actions">
+        <a class="btn btn-primary" href="https://github.com/leomarcamargo/finance-processor" target="_blank" rel="noopener noreferrer">View the repository on GitHub</a>
+    </div>
+    <p class="muted note">The repository has the source code, the architecture documentation, and the tests.</p>
+</section>

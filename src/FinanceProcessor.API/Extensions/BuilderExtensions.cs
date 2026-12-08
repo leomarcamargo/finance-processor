@@ -4,7 +4,7 @@ using FinanceProcessor.Infrastructure.Data;
 using FinanceProcessor.ServiceDefaults;
 using FinanceProcessor.Infrastructure.CrossCutting.StorageAccount;
 using Asp.Versioning;
-using Microsoft.OpenApi.Models;
+using Microsoft.OpenApi;
 
 namespace FinanceProcessor.API.Extensions;
 
@@ -26,7 +26,6 @@ public static class BuilderExtensions
         {
             options.DefaultApiVersion = new ApiVersion(1, 0);
             options.ReportApiVersions = true;
-            options.AssumeDefaultVersionWhenUnspecified = true;
             options.ApiVersionReader = ApiVersionReader.Combine(
                 new UrlSegmentApiVersionReader(),
                 new HeaderApiVersionReader("X-Api-Version")
@@ -44,11 +43,11 @@ public static class BuilderExtensions
             {
                 Title = "FinanceProcessor API",
                 Version = "v1",
-                Description = "API REST para processamento de arquivos CNAB e gerenciamento de transações financeiras",
+                Description = "REST API that validates and imports CNAB files and serves the imported financial transactions.",
                 Contact = new OpenApiContact
                 {
-                    Name = "FinanceProcessor",
-                    Url = new Uri("https://github.com")
+                    Name = "Finance Processor",
+                    Url = new Uri("https://github.com/leomarcamargo/finance-processor")
                 }
             });
 

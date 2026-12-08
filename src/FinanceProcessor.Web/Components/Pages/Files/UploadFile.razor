@@ -1,0 +1,186 @@
+@page "/files/upload"
+@rendermode RenderModes.InteractiveServerNoPrerender
+@implements IDisposable
+@inject ApiClient Api
+@inject ILogger<UploadFile> Logger
+@inject NavigationManager Navigation
+
+<PageTitle>Upload file</PageTitle>
+
+<div class="page-header">
+    <div>
+        <h1>Upload file</h1>
+        <p>Send a CNAB file to be validated and imported.</p>
+    </div>
+    <a class="btn btn-secondary" href="files">
+        <svg class="icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 4 6 10l6 6" />
+        </svg>
+        Back to files
+    </a>
+</div>
+
+@if (_rejection is not null)
+{
+    <div class="alert alert-error" role="alert">
+        <p><strong>The file was rejected.</strong> @_rejection.Message</p>
+        @if (_rejection.Problem is { Errors.Count: > 0 })
+        {
+            <p>Fix the lines below and upload the file again.</p>
+        }
+    </div>
+}
+
+@if (_unavailable)
+{
+    <ErrorAlert Message="The file could not be uploaded. Check that the API is running and try again." />
+}
+
+<section class="card form-card">
+    <form @onsubmit="UploadAsync">
+        <label class="file-drop @(_file is not null ? "has-file" : null)" for="file">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 16V4M7 9l5-5 5 5M4 16v4h16v-4" />
+            </svg>
+            @if (_file is null)
+            {
+                <strong>Choose a CNAB file</strong>
+                <span class="muted">A .txt file of up to @FileSizeFormat.Format(MaxFileSize)</span>
+            }
+            else
+            {
+                <strong>@_file.Name</strong>
+                <span class="muted">@FileSizeFormat.Format(_file.Size) · click to choose another file</span>
+            }
+            <InputFile id="file" class="visually-hidden" accept=".txt" OnChange="OnFileSelected" disabled="@_uploading" />
+        </label>
+
+        @if (_fileError is not null)
+        {
+            <p class="validation-message" role="alert">@_fileError</p>
+        }
+
+        <div class="form-actions">
+            <button type="submit" class="btn btn-primary" disabled="@(_uploading || _file is null)">
+                @(_uploading ? "Uploading…" : "Upload file")
+            </button>
+        </div>
+    </form>
+</section>
+
+@if (_rejection?.Problem is { Errors.Count: > 0 } rejected)
+{
+    <div class="toolbar">
+        <h2 class="section-title">Validation errors</h2>
+        <span class="muted">@rejected.Errors.Count @(rejected.Errors.Count == 1 ? "error" : "errors")@(rejected.Errors.Count > MaxErrorsShown ? $", the first {MaxErrorsShown} shown" : null)</span>
+    </div>
+
+    <table class="data-table">
+        <thead>
+            <tr>
+                <th scope="col" class="numeric">Line</th>
+                <th scope="col">Field</th>
+                <th scope="col">Error</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var error in rejected.Errors.Take(MaxErrorsShown))
+            {
+                <tr>
+                    <td data-label="Line" class="numeric">@error.LineNumber</td>
+                    <td data-label="Field"><span class="badge badge-debit">@error.FailedField</span></td>
+                    <td data-label="Error">@error.ErrorMessage</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+<section class="features">
+    <div class="feature">
+        <h2>Validated line by line</h2>
+        <p class="muted">Every field of every line is checked before anything is stored.</p>
+    </div>
+    <div class="feature">
+        <h2>All or nothing</h2>
+        <p class="muted">A file with an invalid line is rejected as a whole, with the reason of each error.</p>
+    </div>
+    <div class="feature">
+        <h2>Imported in the background</h2>
+        <p class="muted">Valid files are queued in Kafka and imported by a worker, so the upload returns at once.</p>
+    </div>
+</section>
+
+@code {
+    private const long MaxFileSize = 10 * 1024 * 1024;
+    private const int MaxErrorsShown = 50;
+
+    private readonly CancellationTokenSource _disposeCts = new();
+    private IBrowserFile? _file;
+    private string? _fileError;
+    private ApiValidationException? _rejection;
+    private bool _unavailable;
+    private bool _uploading;
+
+    private void OnFileSelected(InputFileChangeEventArgs e)
+    {
+        _file = e.File;
+        _rejection = null;
+        _unavailable = false;
+        _fileError = Validate(e.File);
+    }
+
+    private static string? Validate(IBrowserFile file)
+    {
+        if (!file.Name.EndsWith(".txt", StringComparison.OrdinalIgnoreCase))
+            return "Only .txt files are accepted.";
+
+        if (file.Size == 0)
+            return "The file is empty.";
+
+        if (file.Size > MaxFileSize)
+            return $"The file must not be larger than {FileSizeFormat.Format(MaxFileSize)}.";
+
+        return null;
+    }
+
+    private async Task UploadAsync()
+    {
+        if (_file is null || _fileError is not null)
+            return;
+
+        _uploading = true;
+        _rejection = null;
+        _unavailable = false;
+
+        try
+        {
+            await using var stream = _file.OpenReadStream(MaxFileSize, _disposeCts.Token);
+            var upload = await Api.UploadFileAsync(stream, _file.Name, _disposeCts.Token);
+
+            Navigation.NavigateTo($"files/{upload.FileUploadId}?uploaded=true");
+            return;
+        }
+        catch (OperationCanceledException) when (_disposeCts.IsCancellationRequested)
+        {
+            return;
+        }
+        catch (ApiValidationException ex)
+        {
+            _rejection = ex;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Upload to the Finance Processor API failed.");
+            _unavailable = true;
+        }
+
+        _uploading = false;
+    }
+
+    public void Dispose()
+    {
+        _disposeCts.Cancel();
+        _disposeCts.Dispose();
+    }
+}

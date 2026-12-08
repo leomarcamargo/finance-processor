@@ -1,0 +1,5 @@
+<span class="badge @(TransactionTypes.IsIncome(Type) ? "badge-credit" : "badge-debit")">@TransactionTypes.Name(Type)</span>
+
+@code {
+    [Parameter, EditorRequired] public int Type { get; set; }
+}
