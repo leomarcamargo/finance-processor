@@ -85,7 +85,7 @@ else if (_stats is not null && _recent is not null)
         try
         {
             var stats = Api.GetDashboardStatsAsync(_disposeCts.Token);
-            var recent = Api.GetFileUploadsAsync(1, RecentCount, _disposeCts.Token);
+            var recent = Api.GetFilesAsync(1, RecentCount, _disposeCts.Token);
 
             _stats = await stats;
             _recent = await recent;

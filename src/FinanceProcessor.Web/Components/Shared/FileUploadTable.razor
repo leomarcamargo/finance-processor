@@ -2,6 +2,7 @@
     <thead>
         <tr>
             <th scope="col">File</th>
+            <th scope="col">Status</th>
             <th scope="col">Uploaded at</th>
             <th scope="col" class="numeric">Size</th>
             <th scope="col">SHA-256</th>
@@ -13,6 +14,7 @@
         {
             <tr @key="upload.FileUploadId">
                 <td data-label="File"><strong>@upload.FileName</strong></td>
+                <td data-label="Status"><StatusBadge Status="upload.Status" /></td>
                 <td data-label="Uploaded at">@upload.UploadedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss")</td>
                 <td data-label="Size" class="numeric">@FileSizeFormat.Format(upload.FileSizeBytes)</td>
                 <td data-label="SHA-256"><code class="hash" title="@upload.FileHash">@ShortHash(upload.FileHash)</code></td>

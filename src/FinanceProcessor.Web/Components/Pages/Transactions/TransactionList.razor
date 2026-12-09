@@ -23,6 +23,13 @@ else if (_error is not null)
 {
     <ErrorAlert Message="@_error" OnRetry="LoadAsync" />
 }
+else if (_page is { TotalItems: 0 } && FileId is not null)
+{
+    <div class="empty-state">
+        <p>This file has no imported transactions yet.</p>
+        <a class="btn btn-secondary" href="files/@FileId">View the file</a>
+    </div>
+}
 else if (_page is { TotalItems: 0 })
 {
     <div class="empty-state">
@@ -32,9 +39,16 @@ else if (_page is { TotalItems: 0 })
 }
 else if (_page is not null)
 {
+    @if (FileId is not null)
+    {
+        <div class="alert alert-info" role="status">
+            <span>Showing the transactions of one file. <a href="files/@FileId">View the file</a> · <a href="transactions">Show all transactions</a></span>
+        </div>
+    }
+
     <div class="kpis kpis-2">
         <div class="kpi kpi-primary">
-            <span>Total amount of all transactions</span>
+            <span>@(FileId is null ? "Total amount of all transactions" : "Total amount of the file")</span>
             <strong>@MoneyFormat.Format(_page.TotalAmount)</strong>
         </div>
         <div class="kpi">
@@ -66,7 +80,7 @@ else if (_page is not null)
             {
                 <tr>
                     <td data-label="Date" class="nowrap">@transaction.Date.ToString("yyyy-MM-dd") <span class="muted">@transaction.Time.ToString("HH:mm")</span></td>
-                    <td data-label="Type"><TypeBadge Type="transaction.Type" /></td>
+                    <td data-label="Type"><TypeBadge Type="transaction.Type" Amount="transaction.Amount" /></td>
                     <td data-label="Store">@transaction.StoreName</td>
                     <td data-label="Owner">@transaction.StoreOwnerName</td>
                     <td data-label="CPF" class="nowrap">@DocumentFormat.Cpf(transaction.Cpf)</td>
@@ -93,6 +107,8 @@ else if (_page is not null)
 
     [SupplyParameterFromQuery(Name = "size")] public int? PageSize { get; set; }
 
+    [SupplyParameterFromQuery(Name = "fileId")] public Guid? FileId { get; set; }
+
     protected override Task OnParametersSetAsync()
     {
         _pageNumber = Math.Max(1, PageNumber ?? 1);
@@ -107,7 +123,7 @@ else if (_page is not null)
 
         try
         {
-            var page = await Api.GetTransactionsAsync(_pageNumber, _pageSize, _disposeCts.Token);
+            var page = await Api.GetTransactionsAsync(FileId, _pageNumber, _pageSize, _disposeCts.Token);
 
             if (page.TotalItems > 0 && _pageNumber > page.TotalPages)
             {
@@ -130,7 +146,8 @@ else if (_page is not null)
         _loading = false;
     }
 
-    private void Navigate(int pageNumber, int pageSize) =>
+    private void Navigate(int pageNumber,
+        int pageSize) =>
         Navigation.NavigateTo(Navigation.GetUriWithQueryParameters(new Dictionary<string, object?>
         {
             ["page"] = pageNumber,

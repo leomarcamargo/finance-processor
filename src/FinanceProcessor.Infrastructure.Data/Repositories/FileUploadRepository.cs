@@ -1,22 +1,35 @@
-using Microsoft.EntityFrameworkCore;
 using FinanceProcessor.Domain.Entities;
 using FinanceProcessor.Domain.Repositories;
 using FinanceProcessor.Infrastructure.Data.Contexts;
+using Microsoft.EntityFrameworkCore;
 
 namespace FinanceProcessor.Infrastructure.Data.Repositories;
 
-public class FileUploadRepository(FinanceProcessorContext context) 
+public class FileUploadRepository(FinanceProcessorContext context)
     : Repository<FileUpload>(context), IFileUploadRepository
 {
-    private readonly FinanceProcessorContext _context = context;
+    public Task<FileUpload?> GetByHashAsync(string fileHash,
+        CancellationToken cancellationToken) =>
+        Context.FileUploads.AsNoTracking().FirstOrDefaultAsync(x => x.FileHash == fileHash, cancellationToken);
 
-    public async Task<(List<FileUpload> Items, int TotalCount)> GetPagedAsync(int page, 
-        int pageSize, 
-        CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<FileUpload>> GetUnpublishedAsync(DateTimeOffset uploadedBefore,
+        int maxCount,
+        CancellationToken cancellationToken) =>
+        await Context.FileUploads
+            .Where(x => x.PublishedAt == null && x.UploadedAt < uploadedBefore)
+            .OrderBy(x => x.UploadedAt)
+            .Take(maxCount)
+            .ToListAsync(cancellationToken);
+
+    public async Task<(IReadOnlyList<FileUpload> Items, int TotalCount)> GetPagedAsync(int page,
+        int pageSize,
+        CancellationToken cancellationToken)
     {
-        var totalCount = await _context.FileUploads.CountAsync(cancellationToken);
-        var items = await _context.FileUploads
+        var totalCount = await Context.FileUploads.CountAsync(cancellationToken);
+        var items = await Context.FileUploads
+            .AsNoTracking()
             .OrderByDescending(x => x.UploadedAt)
+            .ThenByDescending(x => x.Id)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .ToListAsync(cancellationToken);
@@ -24,16 +37,12 @@ public class FileUploadRepository(FinanceProcessorContext context)
         return (items, totalCount);
     }
 
-    public async Task<int> GetCountAsync(CancellationToken cancellationToken = default)
-    {
-        return await _context.FileUploads.CountAsync(cancellationToken);
-    }
+    public Task<int> GetCountAsync(CancellationToken cancellationToken) =>
+        Context.FileUploads.CountAsync(cancellationToken);
 
-    public async Task<DateTime?> GetLastUploadDateAsync(CancellationToken cancellationToken = default)
-    {
-        return await _context.FileUploads
+    public Task<DateTimeOffset?> GetLastUploadDateAsync(CancellationToken cancellationToken) =>
+        Context.FileUploads
             .OrderByDescending(x => x.UploadedAt)
-            .Select(x => (DateTime?)x.UploadedAt)
+            .Select(x => (DateTimeOffset?)x.UploadedAt)
             .FirstOrDefaultAsync(cancellationToken);
-    }
 }

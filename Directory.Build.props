@@ -7,4 +7,15 @@
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
   </PropertyGroup>
 
+  <!--
+    XML documentation is optional, but when a member has it, it must be complete and correct: the compiler reports a
+    parameter or type parameter without its tag (CS1573, CS1712), a tag that does not exist (CS1572, CS1711), and a broken cref (CS1574).
+    CS1591 (public member without documentation) is off, so trivial members need no comment.
+  -->
+  <PropertyGroup>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <WarningsAsErrors>$(WarningsAsErrors);CS1572;CS1573;CS1574;CS1580;CS1584;CS1658;CS1711;CS1712</WarningsAsErrors>
+  </PropertyGroup>
+
 </Project>

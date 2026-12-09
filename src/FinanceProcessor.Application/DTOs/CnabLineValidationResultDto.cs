@@ -1,12 +1,13 @@
 namespace FinanceProcessor.Application.DTOs;
 
-public class CnabLineValidationResultDto
+/// <summary>The validation of one line of a CNAB file.</summary>
+/// <param name="LineNumber">The line of the file, starting at 1.</param>
+/// <param name="LineContent">The content of the line.</param>
+/// <param name="Errors">One error per invalid field; empty when the line is valid.</param>
+public sealed record CnabLineValidationResultDto(
+    int LineNumber,
+    string LineContent,
+    IReadOnlyList<ValidationErrorDetailDto> Errors)
 {
-    public bool IsValid { get; set; }
-
-    public int LineNumber { get; set; }
-
-    public string LineContent { get; set; } = string.Empty;
-
-    public List<string> Errors { get; set; } = [];
+    public bool IsValid => Errors.Count == 0;
 }

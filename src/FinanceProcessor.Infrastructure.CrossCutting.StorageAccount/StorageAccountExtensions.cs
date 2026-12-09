@@ -1,4 +1,4 @@
-﻿using Azure.Storage.Blobs;
+using Azure.Storage.Blobs;
 using FinanceProcessor.Infrastructure.Core.Storage;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -9,39 +9,25 @@ public static class StorageAccountExtensions
 {
     extension(IServiceCollection services)
     {
-        public IServiceCollection AddStorageAccountServices(ServiceLifetime serviceLifetime = ServiceLifetime.Singleton)
+        /// <summary>
+        /// Registers the storage provider. It uses the <see cref="BlobServiceClient"/> already in the container (the
+        /// Aspire integration registers one, with health checks and tracing) or creates one from the connection string.
+        /// The client is thread-safe, so a single instance is shared.
+        /// </summary>
+        public IServiceCollection AddStorageAccountServices()
         {
-
-            switch (serviceLifetime)
+            services.AddSingleton<IStorageProvider>(serviceProvider =>
             {
-                case ServiceLifetime.Transient:
-                    services.AddTransient<IStorageProvider>(sp =>
-                    {
-                        var configuration = sp.GetRequiredService<IConfiguration>();
-                        var connectionString = configuration.GetConnectionString("blobs");
-                        var blobServiceClient = new BlobServiceClient(connectionString);
-                        return new StorageAccountProvider(blobServiceClient);
-                    });
-                    break;
-                case ServiceLifetime.Scoped:
-                    services.AddScoped<IStorageProvider>(sp =>
-                    {
-                        var configuration = sp.GetRequiredService<IConfiguration>();
-                        var connectionString = configuration.GetConnectionString("blobs");
-                        var blobServiceClient = new BlobServiceClient(connectionString);
-                        return new StorageAccountProvider(blobServiceClient);
-                    });
-                    break;
-                default:
-                    services.AddSingleton<IStorageProvider>(sp =>
-                    {
-                        var configuration = sp.GetRequiredService<IConfiguration>();
-                        var connectionString = configuration.GetConnectionString("blobs");
-                        var blobServiceClient = new BlobServiceClient(connectionString);
-                        return new StorageAccountProvider(blobServiceClient);
-                    });
-                    break;
-            }
+                var client = serviceProvider.GetService<BlobServiceClient>();
+                if (client is null)
+                {
+                    var connectionString = serviceProvider.GetRequiredService<IConfiguration>().GetConnectionString("blobs")
+                        ?? throw new InvalidOperationException("The connection string 'blobs' is not configured.");
+                    client = new BlobServiceClient(connectionString);
+                }
+
+                return new StorageAccountProvider(client);
+            });
 
             return services;
         }

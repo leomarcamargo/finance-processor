@@ -9,6 +9,7 @@
     <Project Path="src/FinanceProcessor.Application/FinanceProcessor.Application.csproj" />
   </Folder>
   <Folder Name="/Core/">
+    <Project Path="src/FinanceProcessor.Contracts/FinanceProcessor.Contracts.csproj" />
     <Project Path="src/FinanceProcessor.Domain/FinanceProcessor.Domain.csproj" />
     <Project Path="src/FinanceProcessor.Infrastructure.Core/FinanceProcessor.Infrastructure.Core.csproj" />
     <Project Path="src/FinanceProcessor.Infrastructure.CrossCutting.Kafka/FinanceProcessor.Infrastructure.CrossCutting.Kafka.csproj" />

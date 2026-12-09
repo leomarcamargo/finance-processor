@@ -1,6 +1,5 @@
-﻿namespace FinanceProcessor.Infrastructure.Core.Messaging.Messages;
+namespace FinanceProcessor.Infrastructure.Core.Messaging.Messages;
 
-public record ImportDataMessage(Guid FileUploadId)
-{
-    public Guid FileUploadId { get; set; } = FileUploadId;
-}
+/// <summary>Asks the worker to import an uploaded file. The message key is the id of the upload.</summary>
+/// <param name="FileUploadId">The upload to import.</param>
+public sealed record ImportDataMessage(Guid FileUploadId);

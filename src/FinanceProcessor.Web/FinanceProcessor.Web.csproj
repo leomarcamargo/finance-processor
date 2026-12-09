@@ -5,7 +5,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\FinanceProcessor.Application\FinanceProcessor.Application.csproj" />
+    <ProjectReference Include="..\FinanceProcessor.Contracts\FinanceProcessor.Contracts.csproj" />
     <ProjectReference Include="..\FinanceProcessor.ServiceDefaults\FinanceProcessor.ServiceDefaults.csproj" />
   </ItemGroup>
 

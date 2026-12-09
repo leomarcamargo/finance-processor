@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Http.Resilience;
 using Aspire.Hosting;
 using Microsoft.Extensions.Logging;
 
@@ -15,6 +16,8 @@ public sealed class DistributedApplicationFixture : IAsyncLifetime
 
     public HttpClient ApiClient { get; private set; } = default!;
 
+    public DistributedApplication Application => _application ?? throw new InvalidOperationException("The application is not started.");
+
     public async ValueTask InitializeAsync()
     {
         using var cancellation = new CancellationTokenSource(StartupTimeout);
@@ -23,12 +26,14 @@ public sealed class DistributedApplicationFixture : IAsyncLifetime
             .CreateAsync<Projects.FinanceProcessor_AppHost>(cancellation.Token);
 
         appHost.Services.AddLogging(logging => logging.SetMinimumLevel(LogLevel.Warning));
-        appHost.Services.ConfigureHttpClientDefaults(clientBuilder => clientBuilder.AddStandardResilienceHandler());
+        // An upload must never be sent twice by the test client either, or the duplicate-file rule would hide a bug.
+        appHost.Services.ConfigureHttpClientDefaults(clientBuilder => clientBuilder.AddStandardResilienceHandler(options => options.Retry.DisableForUnsafeHttpMethods()));
 
         _application = await appHost.BuildAsync(cancellation.Token);
         await _application.StartAsync(cancellation.Token);
 
         await _application.ResourceNotifications.WaitForResourceHealthyAsync("api", cancellation.Token);
+        await _application.ResourceNotifications.WaitForResourceAsync("worker-data-importer", KnownResourceStates.Running, cancellation.Token);
 
         ApiClient = _application.CreateHttpClient("api");
     }

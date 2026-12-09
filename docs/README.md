@@ -1,53 +1,46 @@
-# Architecture and functional flows
+# Layers and flows
 
-This document describes how Finance Processor is organized and how each functional flow moves through its components. For an overview and instructions to run the system, see the [main README](../README.md). The diagrams (C4 and the local runtime view) are in [architecture](./architecture/README.md).
+How the code is organized, and what each flow does step by step. The [main README](../README.md) has the overview and how to run it; the diagrams are in [architecture](./architecture/README.md).
 
-## Architectural style
+## Layers
 
-The solution follows a **layered architecture inspired by Clean Architecture**: dependencies point inward, the domain knows nothing about frameworks, and infrastructure details (database, blob storage, and message broker) are hidden behind interfaces declared in the inner layers.
+The projects follow a layered design in the spirit of Clean Architecture: dependencies point inward, the domain does not know about frameworks, and the database, the blob storage, and Kafka sit behind interfaces declared in the inner projects.
 
-The upload and the import are **separated in time and in process**. The API only validates, stores, and announces a file; a dedicated worker imports it later. Kafka sits between them, so each side can be scaled, deployed, and restarted on its own, and a peak of uploads becomes a queue instead of a slow request.
+| Project | Responsibility |
+|---|---|
+| `FinanceProcessor.Domain` | `FileUpload` and its life cycle, `Transaction`, the sign of each `TransactionType`, repository and unit of work interfaces. No dependencies. |
+| `FinanceProcessor.Contracts` | The DTOs of the public API, shared with the web application. No dependencies. |
+| `FinanceProcessor.Application` | CNAB decoding, validation, and parsing; the file hash; paging rules; mappings from the domain to the contracts. |
+| `FinanceProcessor.Infrastructure.Core` | Storage and messaging interfaces, message contracts and headers, topic names, and the correlation id. |
+| `FinanceProcessor.Infrastructure.Data` | EF Core context, configurations (unique indexes, row version), migrations, repositories, and the unit of work. |
+| `FinanceProcessor.Infrastructure.CrossCutting.Kafka` | Producer, consumer, topic creation, and the Kafka health check. |
+| `FinanceProcessor.Infrastructure.CrossCutting.StorageAccount` | Azure Blob Storage implementation of the storage interface. |
+| `FinanceProcessor.API` | Endpoints, the correlation id middleware, the outbox publisher, and upload metrics. |
+| `FinanceProcessor.Worker.DataImporter` | The consumer loop, the message processor with its retries, the importer, and import metrics. |
+| `FinanceProcessor.Web` | Blazor pages and a typed client for the API. It references only `Contracts`. |
+| `FinanceProcessor.ServiceDefaults` | OpenTelemetry, health checks, HTTP resilience, service discovery, and the validation of service lifetimes. |
+| `FinanceProcessor.AppHost` | The Aspire application model: resources, references, and start order. |
 
-All applications are orchestrated by **.NET Aspire**. The AppHost declares the resources (SQL Server, Kafka, and Azure Storage), wires the connection strings, and defines the start order (the API and the worker wait for the database and the broker; the web application waits for the API).
+The API and the worker are the composition roots; they reference the infrastructure projects only to register them.
 
-## Projects and layers
+### Service lifetimes
 
-| Layer | Project | Responsibility |
-|---|---|---|
-| Presentation | `FinanceProcessor.Web` | Blazor Web App (interactive server rendering). Calls the API through a typed `HttpClient` resolved by Aspire service discovery. |
-| Presentation | `FinanceProcessor.API` | Minimal API endpoints for upload, file history, transactions, and dashboard statistics. Versioned (`/api/v1`), described with OpenAPI, errors as Problem Details. |
-| Host | `FinanceProcessor.Worker.DataImporter` | Background service that consumes `ImportData` messages and imports the transactions. |
-| Application | `FinanceProcessor.Application` | CNAB validation and parsing (`ICnabService`) and the DTOs exchanged with the presentation layer. |
-| Domain | `FinanceProcessor.Domain` | Entities (`FileUpload`, `Transaction`), the `TransactionType` enum, and repository contracts. |
-| Infrastructure | `FinanceProcessor.Infrastructure.Core` | Abstractions for storage (`IStorageProvider`) and messaging (`IMessagingProvider`), message contracts, and topic names. |
-| Infrastructure | `FinanceProcessor.Infrastructure.Data` | Entity Framework Core context, entity configurations, migrations, repositories, and an interceptor that fills the audit columns. |
-| Infrastructure | `FinanceProcessor.Infrastructure.CrossCutting.Kafka` | Kafka implementation of `IMessagingProvider` and the producer/consumer registration. |
-| Infrastructure | `FinanceProcessor.Infrastructure.CrossCutting.StorageAccount` | Azure Blob Storage implementation of `IStorageProvider`, including the SHA-256 hash. |
-| Cross-cutting | `FinanceProcessor.ServiceDefaults` | OpenTelemetry, health checks (`/health` and `/alive`), HTTP resilience, and service discovery shared by every application. |
-| Orchestration | `FinanceProcessor.AppHost` | Aspire application model: resources, references, and start order. |
+A service gets its lifetime from what it is, not from the application that uses it. The `DbContext`, the repositories, and the unit of work are scoped. The storage provider, the CNAB service, `TimeProvider`, and the Kafka producer and consumer are singletons. What differs between the two hosts is who creates the scope: ASP.NET Core creates one per request in the API, and the worker creates one per import attempt with `IServiceScopeFactory`.
 
-### Dependency rules
-
-- `Domain` depends on nothing.
-- `Application` depends on `Domain`.
-- `Infrastructure.*` projects implement the contracts of `Domain` and `Infrastructure.Core`.
-- `API` and `Worker` are composition roots: they reference the infrastructure only to register it in the dependency injection container.
-- `Web` never touches the database, the broker, or the storage; everything goes through the API.
+All hosts validate the lifetimes at startup in every environment (`ValidateScopes` and `ValidateOnBuild`), so a singleton that captures a scoped service stops the application instead of failing later.
 
 ## Data model
 
-| Entity | Main fields | Notes |
+| Entity | Fields | Notes |
 |---|---|---|
-| `FileUpload` | `Id`, `FileName`, `BlobPath`, `FileSizeBytes`, `FileHash`, `UploadedAt` | One row per uploaded file. `FileHash` is the SHA-256 of the content. |
-| `Transaction` | `Id`, `FileUploadId`, `Type`, `Date`, `Time`, `Amount`, `Cpf`, `CardNumber`, `StoreOwnerName`, `StoreName` | One row per CNAB line. `Amount` is stored with its sign (expenses are negative). |
+| `FileUpload` | `Id`, `FileName`, `BlobPath`, `FileSizeBytes`, `FileHash`, `UploadedAt`, `CorrelationId`, `Status`, `PublishedAt`, `ProcessedAt`, `TransactionCount`, `NetAmount`, `FailureReason`, `RowVersion` | One row per upload. `FileHash` is unique. `PublishedAt` stays empty until the import request reaches Kafka, which makes the row the outbox of that request. `RowVersion` stops two processes from moving the same file forward. |
+| `Transaction` | `Id`, `FileUploadId`, `LineNumber`, `Type`, `Date`, `Time`, `Amount`, `Cpf`, `CardNumber`, `StoreOwnerName`, `StoreName` | One row per line. (`FileUploadId`, `LineNumber`) is unique. `Amount` has the sign of the type. |
 
-Both entities inherit the audit columns of `Entity`, filled by `AuditSaveChangesInterceptor` on every save.
+Both entities inherit the audit columns and a soft delete flag from `Entity`. Removing an entity through EF Core keeps the row with `IsDeleted` set, and a global query filter hides it from every query. The unique indexes on the file hash and on (upload, line) ignore deleted rows, so a deleted file can be uploaded again. There is no delete endpoint yet; when there is one, deleting an upload must also mark its transactions, since EF only cascades the soft delete to the ones it has loaded.
 
-# Functional flows
+An upload starts as `Pending`, becomes `Processing` when the worker picks it up, and ends as `Imported` or `Failed`. Only these transitions are allowed, and `Imported` is saved in the same database transaction as the transactions of the file.
 
-## 1. CNAB file upload
-
-The user uploads a CNAB file through the web application. The API validates it, stores it, and publishes a message for asynchronous processing.
+## Upload
 
 ```mermaid
 sequenceDiagram
@@ -58,29 +51,28 @@ sequenceDiagram
     participant DB as SQL Server
     participant Kafka
 
-    Web->>API: POST /api/v1/file-upload/upload
-    API->>API: Check extension, size, and every line
+    Web->>API: POST /api/v1/files (x-correlation-id)
+    API->>API: Check name, extension, size, and every line
     alt Invalid file
-        API-->>Web: 400 Problem Details (invalid lines and fields)
-    else Valid file
-        API->>Storage: Upload the file (container cnab-files)
-        API->>DB: Insert the FileUpload metadata
-        API->>Kafka: Publish ImportData(fileUploadId)
-        API-->>Web: 200 OK (FileUploadResponse)
+        API-->>Web: 400 with the first 100 errors and their total
+    else Same SHA-256 already stored
+        API-->>Web: 409 with the existing upload
+    else New valid file
+        API->>Storage: Store the file as uploads/{id}.txt
+        API->>DB: Insert the upload (Pending, not published)
+        API->>Kafka: Publish ImportData (key: upload id)
+        API->>DB: Record the publication
+        API-->>Web: 202 Accepted, Location: /api/v1/files/{id}
     end
 ```
 
-1. The web application sends the file as `multipart/form-data`.
-2. The API rejects empty files, files that are not `.txt`, and files larger than 10 MB.
-3. The API validates every line; if any line is invalid, it answers `400` with the line number, the field, and the reason of each error, and stores nothing.
-4. The API uploads the file to the `cnab-files` blob container.
-5. The API inserts the metadata, including the SHA-256 hash.
-6. The API publishes an `ImportData` message with the id of the upload.
-7. The API returns the id, name, size, and date of the upload.
+The API decodes the file (UTF-8 with or without a byte order mark, or ISO-8859-1) and validates every line before storing anything. The errors returned to the client say which line and field failed, without the content of the line, because it holds a CPF and a card.
 
-## 2. CNAB file import
+Duplicates are detected by the SHA-256 of the content. When two uploads of the same file arrive together, the unique index decides: the request that loses deletes its blob and answers `409`.
 
-The worker consumes the message, downloads the file, parses it, applies the sign of each transaction type, and persists the transactions.
+If Kafka is down, the producer gives up after 10 seconds and the request still succeeds. `PendingImportRequestsPublisher` looks every 10 seconds for uploads older than 30 seconds that were never published and publishes them, stopping at the first failure so it does not hammer a broker that is still down.
+
+## Import
 
 ```mermaid
 sequenceDiagram
@@ -91,71 +83,40 @@ sequenceDiagram
     participant Storage as Blob Storage
 
     Kafka-->>Worker: ImportData(fileUploadId)
-    Worker->>DB: Load the FileUpload
-    Worker->>Storage: Download the file
-    Worker->>Worker: Parse the valid lines
-    Worker->>Worker: Apply the sign of each type
-    Worker->>DB: Insert the transactions in one batch
+    Worker->>DB: Load the upload (new scope for each attempt)
+    alt Already Imported or Failed
+        Worker->>Worker: Skip the repeated request
+    else Pending or Processing
+        Worker->>DB: Mark Processing
+        Worker->>Storage: Download the file
+        Worker->>Worker: Check the SHA-256, parse every line, apply the signs
+        Worker->>DB: Insert the transactions and mark Imported
+    end
+    Worker->>Kafka: Commit the offset
 ```
 
-1. The worker consumes the message from the `app.finance-processor.import-data` topic.
-2. It loads the upload metadata and downloads the file from Blob Storage.
-3. It parses the valid lines into transactions.
-4. It applies the sign of each type: bank slip (2), financing (3), and rent (9) are expenses and become negative; the other types are income.
-5. It inserts all the transactions of the file in a single batch and logs the result.
+The worker handles one message at a time and commits its offset only after handling it, so a crash or a shutdown in the middle makes Kafka deliver the message again. A repeated request finds the file already `Imported` and is skipped.
 
-## 3. Transaction listing
+Database and storage errors are retried with exponential backoff and jitter, up to four attempts in total. A file that is invalid, or whose content no longer matches the hash recorded at upload, fails at once. Either way, a file that cannot be imported ends as `Failed` with the reason, and the message is committed so it does not block the partition.
 
-The API returns a page of transactions, most recent first, together with the total amount of all transactions.
+## Read endpoints
 
-```mermaid
-sequenceDiagram
-    autonumber
-    participant Web
-    participant API
-    participant DB as SQL Server
-
-    Web->>API: GET /api/v1/transactions?page=1&pageSize=10
-    API->>DB: Query the requested page
-    API->>DB: Sum the amount of all transactions
-    API-->>Web: 200 OK (items, paging, total amount)
-```
-
-## 4. File history
-
-The API returns a page of uploaded files and the details of a single upload.
-
-```mermaid
-sequenceDiagram
-    autonumber
-    participant Web
-    participant API
-    participant DB as SQL Server
-
-    Web->>API: GET /api/v1/file-upload?page=1&pageSize=10
-    API->>DB: Query the requested page
-    API-->>Web: 200 OK (items and paging)
-    Web->>API: GET /api/v1/file-upload/status/{id}
-    API->>DB: Find the upload
-    API-->>Web: 200 OK or 404 Problem Details
-```
-
-## 5. Dashboard statistics
-
-The API returns aggregated metrics of the system.
-
-```mermaid
-sequenceDiagram
-    autonumber
-    participant Web
-    participant API
-    participant DB as SQL Server
-
-    Web->>API: GET /api/v1/dashboard/stats
-    API->>DB: Count files and transactions, sum amounts, find the last upload
-    API-->>Web: 200 OK (DashboardStats)
-```
+The transaction list is ordered by date, time, and id, so pages do not repeat or skip rows when many transactions share the same date and time. Each transaction carries the file and the line it came from, and `fileId` narrows the list and its total to one file; the details page of a file links to it. The list endpoints reject a page outside 1 to 1,000,000 or a page size outside 1 to 100 with `400`.
 
 ## Observability
 
-Every application calls `AddServiceDefaults` (the worker calls `ConfigureOpenTelemetry`), which exports traces, metrics, and logs over OTLP to the Aspire Dashboard. ASP.NET Core, `HttpClient`, and the .NET runtime are instrumented, so a request can be followed from the web application to the API in a single trace.
+Every application exports traces, metrics, and logs over OTLP to the Aspire Dashboard. ASP.NET Core, `HttpClient`, SQL Server calls, and the .NET runtime are instrumented.
+
+The correlation id is the thread that ties one upload together. The web application sends it in `x-correlation-id`, the API returns it, adds it to its log scope, and stores it with the upload, and the import request carries it in a Kafka header to the worker, which adds it to its own log scope. The API also sends the W3C `traceparent`, so the worker continues the trace of the upload.
+
+The business metrics are:
+
+| Metric | Tags | Meaning |
+|---|---|---|
+| `finance_processor.uploads` | `outcome`: accepted, invalid, duplicate | Uploads received |
+| `finance_processor.import_requests.publish_failures` | | Requests left to the outbox |
+| `finance_processor.imports` | `outcome`: imported, failed, skipped | Import requests handled |
+| `finance_processor.transactions.imported` | | Transactions saved |
+| `finance_processor.import.duration` | `outcome` | Time to handle a request, retries included |
+
+`/health` checks SQL Server and Kafka (and the blob storage, through the Aspire integration), and Aspire waits for it before starting the web application and the worker. `/alive` only says that the process answers. Both return just the overall status.

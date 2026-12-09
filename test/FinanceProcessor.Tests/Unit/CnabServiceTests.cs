@@ -1,16 +1,21 @@
-using FinanceProcessor.Application.Services;
+using System.Globalization;
+using FinanceProcessor.Application.Cnab;
+using FinanceProcessor.Domain.Enums;
 
 namespace FinanceProcessor.Tests.Unit;
 
 [Trait("Category", "Unit")]
 public sealed class CnabServiceTests
 {
-    private readonly CnabService _service = new();
+    private readonly CnabService _service = new(TimeProvider.System);
+
+    private static IEnumerable<string> Messages(FinanceProcessor.Application.DTOs.CnabLineValidationResultDto result) =>
+        result.Errors.Select(error => error.ErrorMessage);
 
     [Fact]
     public void SampleLine_HasTheExpectedLength()
     {
-        Assert.Equal(81, CnabSamples.ValidLine.Length);
+        Assert.Equal(CnabService.LineLength, CnabSamples.ValidLine.Length);
     }
 
     [Fact]
@@ -23,22 +28,32 @@ public sealed class CnabServiceTests
     }
 
     [Fact]
+    public void ValidateLine_WithTrailingSpacesOmitted_IsValid()
+    {
+        var result = _service.ValidateLine(CnabSamples.ValidLine.TrimEnd(), 1);
+
+        Assert.True(result.IsValid);
+    }
+
+    [Fact]
     public void ValidateLine_WithEmptyLine_IsInvalid()
     {
         var result = _service.ValidateLine("   ", 1);
 
         Assert.False(result.IsValid);
-        Assert.Contains("Line is empty.", result.Errors);
+        Assert.Contains("Line is empty.", Messages(result));
     }
 
-    [Fact]
-    public void ValidateLine_WithShortLine_ReportsTheLength()
+    [Theory]
+    [InlineData("3201903010000014200")]
+    [InlineData("3201903010000014200096206760174753****3153153453JOAO MACEDO   BAR DO JOAO        EXTRA")]
+    public void ValidateLine_WithWrongLength_ReportsTheLength(string line)
     {
-        var result = _service.ValidateLine("3201903010000014200", 1);
+        var result = _service.ValidateLine(line, 1);
 
-        Assert.False(result.IsValid);
-        Assert.Single(result.Errors);
-        Assert.Contains("Invalid line length", result.Errors[0]);
+        var error = Assert.Single(result.Errors);
+        Assert.Equal("LineLength", error.FailedField);
+        Assert.Contains("Invalid line length", error.ErrorMessage);
     }
 
     [Theory]
@@ -48,38 +63,42 @@ public sealed class CnabServiceTests
     {
         var result = _service.ValidateLine(CnabSamples.Line(type: type), 1);
 
-        Assert.False(result.IsValid);
-        Assert.Contains(result.Errors, error => error.StartsWith("Invalid type"));
+        Assert.Contains(result.Errors, error => error.FailedField == "Type");
     }
 
     [Theory]
     [InlineData("20191301")]
     [InlineData("20190230")]
     [InlineData("1899XXXX")]
+    [InlineData("18991231")]
     public void ValidateLine_WithInvalidDate_IsInvalid(string date)
     {
         var result = _service.ValidateLine(CnabSamples.Line(date: date), 1);
 
-        Assert.False(result.IsValid);
-        Assert.Contains(result.Errors, error => error.StartsWith("Invalid date"));
+        Assert.Contains(result.Errors, error => error.FailedField == "Date");
     }
 
-    [Fact]
-    public void ValidateLine_WithNonNumericAmount_IsInvalid()
+    [Theory]
+    [InlineData("00000ABC00")]
+    [InlineData("+000014200")]
+    [InlineData("   1420000")]
+    [InlineData("-000014200")]
+    [InlineData("0000000000")]
+    public void ValidateLine_WithAmountThatIsNotPositiveDigits_IsInvalid(string amount)
     {
-        var result = _service.ValidateLine(CnabSamples.Line(amount: "00000ABC00"), 1);
+        var result = _service.ValidateLine(CnabSamples.Line(amount: amount), 1);
 
-        Assert.False(result.IsValid);
-        Assert.Contains(result.Errors, error => error.StartsWith("Invalid value"));
+        Assert.Contains(result.Errors, error => error.FailedField == "Amount");
     }
 
-    [Fact]
-    public void ValidateLine_WithShortCpf_IsInvalid()
+    [Theory]
+    [InlineData("123456789  ")]
+    [InlineData("096.206.760")]
+    public void ValidateLine_WithCpfThatIsNotElevenDigits_IsInvalid(string cpf)
     {
-        var result = _service.ValidateLine(CnabSamples.Line(cpf: "123456789  "), 1);
+        var result = _service.ValidateLine(CnabSamples.Line(cpf: cpf), 1);
 
-        Assert.False(result.IsValid);
-        Assert.Contains(result.Errors, error => error.StartsWith("Invalid CPF"));
+        Assert.Contains(result.Errors, error => error.FailedField == "CPF");
     }
 
     [Theory]
@@ -90,18 +109,43 @@ public sealed class CnabServiceTests
     {
         var result = _service.ValidateLine(CnabSamples.Line(time: time), 1);
 
-        Assert.False(result.IsValid);
-        Assert.Contains(result.Errors, error => error.StartsWith("Invalid time"));
+        Assert.Contains(result.Errors, error => error.FailedField == "Time");
     }
 
     [Fact]
     public void ValidateLine_WithoutStoreOwnerAndName_ReportsBothFields()
     {
-        var result = _service.ValidateLine(CnabSamples.Line(storeOwner: "", storeName: ""), 1);
+        var result = _service.ValidateLine(CnabSamples.Line(storeOwner: "", storeName: "").PadRight(CnabService.LineLength), 1);
 
-        Assert.False(result.IsValid);
-        Assert.Contains("Store owner name cannot be empty.", result.Errors);
-        Assert.Contains("Store name cannot be empty.", result.Errors);
+        Assert.Contains(result.Errors, error => error.FailedField == "StoreOwner");
+        Assert.Contains(result.Errors, error => error.FailedField == "StoreName");
+    }
+
+    [Fact]
+    public void ValidateLine_DateRule_DoesNotDependOnTheCultureOfTheServer()
+    {
+        var original = CultureInfo.CurrentCulture;
+
+        try
+        {
+            // Thai uses the Buddhist calendar: 2019 there is not 2019 in the file.
+            CultureInfo.CurrentCulture = new CultureInfo("th-TH");
+
+            Assert.True(_service.ValidateLine(CnabSamples.ValidLine, 1).IsValid);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = original;
+        }
+    }
+
+    [Fact]
+    public void ValidateLine_WithDateAfterNextYear_IsInvalid()
+    {
+        var service = new CnabService(new FixedTimeProvider(new DateTimeOffset(2020, 6, 1, 0, 0, 0, TimeSpan.Zero)));
+
+        Assert.True(service.ValidateLine(CnabSamples.Line(date: "20211231"), 1).IsValid);
+        Assert.False(service.ValidateLine(CnabSamples.Line(date: "20220101"), 1).IsValid);
     }
 
     [Fact]
@@ -114,7 +158,6 @@ public sealed class CnabServiceTests
         Assert.True(result.IsValid);
         Assert.Equal(2, result.ValidLines);
         Assert.Equal(0, result.InvalidLines);
-        Assert.Empty(result.Errors);
     }
 
     [Fact]
@@ -125,18 +168,24 @@ public sealed class CnabServiceTests
         var result = _service.ValidateFile(content);
 
         Assert.False(result.IsValid);
-        Assert.Equal(1, result.ValidLines);
-        Assert.Equal(1, result.InvalidLines);
-
         var error = Assert.Single(result.Errors);
         Assert.Equal(2, error.LineNumber);
         Assert.Equal("Time", error.FailedField);
     }
 
     [Fact]
-    public void ValidateFile_DoesNotCountTheTrailingNewLineAsARecord()
+    public void ValidateFile_WithBlankLineInTheMiddle_IsInvalid()
     {
-        var content = string.Join("\n", CnabSamples.ValidLine, "invalid line") + "\n";
+        var result = _service.ValidateFile(CnabSamples.ValidLine + "\n\n" + CnabSamples.ValidLine);
+
+        Assert.False(result.IsValid);
+        Assert.Equal(2, Assert.Single(result.Errors).LineNumber);
+    }
+
+    [Fact]
+    public void ValidateFile_DoesNotCountTrailingNewLinesAsRecords()
+    {
+        var content = string.Join("\n", CnabSamples.ValidLine, "invalid line") + "\n\n\n";
 
         var result = _service.ValidateFile(content);
 
@@ -145,20 +194,23 @@ public sealed class CnabServiceTests
     }
 
     [Fact]
-    public void ValidateFile_WithoutValidLines_IsInvalid()
+    public void ValidateFile_WithoutRecords_IsInvalid()
     {
         var result = _service.ValidateFile(string.Empty);
 
         Assert.False(result.IsValid);
-        Assert.Equal("File has no valid records.", result.Message);
+        Assert.Equal("File has no records.", result.Message);
     }
 
     [Fact]
-    public void ParseValidLines_MapsEveryField()
+    public void Parse_MapsEveryFieldAndTheLineNumber()
     {
-        var transaction = Assert.Single(_service.ParseValidLines(CnabSamples.ValidLine));
+        var transactions = _service.Parse(CnabSamples.Line(type: "1") + "\n" + CnabSamples.ValidLine);
 
-        Assert.Equal(3, transaction.Type);
+        Assert.Equal(2, transactions.Count);
+        var transaction = transactions[1];
+        Assert.Equal(2, transaction.LineNumber);
+        Assert.Equal(TransactionType.Financing, transaction.Type);
         Assert.Equal(new DateOnly(2019, 3, 1), transaction.Date);
         Assert.Equal(142.00m, transaction.Amount);
         Assert.Equal("09620676017", transaction.Cpf);
@@ -169,13 +221,21 @@ public sealed class CnabServiceTests
     }
 
     [Fact]
-    public void ParseValidLines_SkipsInvalidAndBlankLines()
+    public void Parse_WithAnyInvalidLine_RejectsTheWholeFile()
     {
-        var content = string.Join("\n", CnabSamples.ValidLine, "", "invalid line", CnabSamples.Line(type: "9"));
+        var exception = Assert.Throws<CnabFormatException>(() => _service.Parse(CnabSamples.ValidLine + "\ninvalid line"));
 
-        var transactions = _service.ParseValidLines(content);
+        Assert.Equal(2, Assert.Single(exception.Errors).LineNumber);
+    }
 
-        Assert.Equal(2, transactions.Count);
-        Assert.Equal([3, 9], transactions.Select(t => t.Type));
+    [Fact]
+    public void Parse_WithEmptyFile_Throws()
+    {
+        Assert.Throws<CnabFormatException>(() => _service.Parse(string.Empty));
+    }
+
+    private sealed class FixedTimeProvider(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
     }
 }

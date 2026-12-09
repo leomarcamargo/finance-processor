@@ -1115,3 +1115,23 @@ input.invalid, textarea.invalid, select.invalid {
         white-space: nowrap;
     }
 }
+
+.badge-info {
+    background: var(--color-primary-soft);
+    color: var(--color-primary);
+}
+
+.badge-neutral {
+    background: var(--color-bg);
+    color: var(--color-muted);
+    border: 1px solid var(--color-border);
+}
+
+.alert-info {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    background: var(--color-primary-soft);
+    border-color: #c4d3fb;
+    color: #1d3a99;
+}

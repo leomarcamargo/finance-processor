@@ -68,7 +68,7 @@ else if (_page is not null)
 
         try
         {
-            var page = await Api.GetFileUploadsAsync(_pageNumber, _pageSize, _disposeCts.Token);
+            var page = await Api.GetFilesAsync(_pageNumber, _pageSize, _disposeCts.Token);
 
             if (page.TotalItems > 0 && _pageNumber > page.TotalPages)
             {
@@ -91,7 +91,8 @@ else if (_page is not null)
         _loading = false;
     }
 
-    private void Navigate(int pageNumber, int pageSize) =>
+    private void Navigate(int pageNumber,
+        int pageSize) =>
         Navigation.NavigateTo(Navigation.GetUriWithQueryParameters(new Dictionary<string, object?>
         {
             ["page"] = pageNumber,

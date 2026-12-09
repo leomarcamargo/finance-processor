@@ -1,6 +1,6 @@
 @page "/files/{Id:guid}"
 @rendermode RenderModes.InteractiveServerNoPrerender
-@implements IDisposable
+@implements IAsyncDisposable
 @inject ApiClient Api
 @inject ILogger<FileDetails> Logger
 
@@ -15,13 +15,6 @@
         Back to files
     </a>
 </div>
-
-@if (Uploaded)
-{
-    <div class="alert alert-success" role="status">
-        File uploaded successfully. Its transactions are being imported in the background.
-    </div>
-}
 
 @if (_loading)
 {
@@ -40,11 +33,37 @@ else if (_upload is null)
 }
 else
 {
+    @switch (_upload.Status)
+    {
+        case FileUploadStatus.Pending or FileUploadStatus.Processing:
+            <div class="alert alert-info" role="status">
+                <span class="spinner" aria-hidden="true"></span>
+                <span>The file is queued for import. This page updates by itself.</span>
+            </div>
+            break;
+        case FileUploadStatus.Imported:
+            <div class="alert alert-success" role="status">
+                @_upload.TransactionCount transactions were imported.
+                <a href="transactions?fileId=@_upload.FileUploadId">View its transactions</a>
+            </div>
+            break;
+        case FileUploadStatus.Failed:
+            <div class="alert alert-error" role="alert">
+                <p><strong>The import failed.</strong></p>
+                <p>@_upload.FailureReason</p>
+            </div>
+            break;
+    }
+
     <section class="card">
         <dl class="details">
             <div class="details-wide">
                 <dt>File name</dt>
                 <dd><strong>@_upload.FileName</strong></dd>
+            </div>
+            <div>
+                <dt>Status</dt>
+                <dd><StatusBadge Status="_upload.Status" /></dd>
             </div>
             <div>
                 <dt>Size</dt>
@@ -54,6 +73,20 @@ else
                 <dt>Uploaded at</dt>
                 <dd>@_upload.UploadedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss")</dd>
             </div>
+            <div>
+                <dt>Processed at</dt>
+                <dd>@(_upload.ProcessedAt?.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") ?? "—")</dd>
+            </div>
+            <div>
+                <dt>Transactions</dt>
+                <dd>@(_upload.TransactionCount?.ToString("N0") ?? "—")</dd>
+            </div>
+            <div>
+                <dt>Net amount</dt>
+                <dd class="@(_upload.NetAmount is { } net ? MoneyFormat.AmountClass(net) : null)">
+                    @(_upload.NetAmount is { } amount ? MoneyFormat.Format(amount) : "—")
+                </dd>
+            </div>
             <div class="details-wide">
                 <dt>Upload ID</dt>
                 <dd class="mono">@_upload.FileUploadId</dd>
@@ -62,32 +95,42 @@ else
                 <dt>SHA-256</dt>
                 <dd class="mono">@_upload.FileHash</dd>
             </div>
+            @if (_upload.CorrelationId is not null)
+            {
+                <div class="details-wide">
+                    <dt>Correlation ID</dt>
+                    <dd class="mono">@_upload.CorrelationId</dd>
+                </div>
+            }
         </dl>
     </section>
-
-    <a class="btn btn-secondary" href="transactions">View the transactions</a>
 }
 
 @code {
+    private static readonly TimeSpan RefreshInterval = TimeSpan.FromSeconds(2);
+
     private readonly CancellationTokenSource _disposeCts = new();
     private FileUploadDetailsDto? _upload;
     private bool _loading = true;
     private string? _error;
+    private Task? _refreshLoop;
 
     [Parameter] public Guid Id { get; set; }
 
-    [SupplyParameterFromQuery(Name = "uploaded")] public bool Uploaded { get; set; }
-
-    protected override Task OnParametersSetAsync() => LoadAsync();
+    protected override async Task OnParametersSetAsync()
+    {
+        await LoadAsync();
+        _refreshLoop ??= RefreshWhileImportingAsync();
+    }
 
     private async Task LoadAsync()
     {
-        _loading = true;
+        _loading = _upload is null;
         _error = null;
 
         try
         {
-            _upload = await Api.GetFileUploadDetailsAsync(Id, _disposeCts.Token);
+            _upload = await Api.GetFileAsync(Id, _disposeCts.Token);
         }
         catch (OperationCanceledException) when (_disposeCts.IsCancellationRequested)
         {
@@ -102,9 +145,33 @@ else
         _loading = false;
     }
 
-    public void Dispose()
+    // Reloads the file while it is queued or being imported, and stops at a final status or when the page closes.
+    private async Task RefreshWhileImportingAsync()
     {
-        _disposeCts.Cancel();
+        using var timer = new PeriodicTimer(RefreshInterval);
+
+        try
+        {
+            while (_upload?.Status is FileUploadStatus.Pending or FileUploadStatus.Processing
+                   && await timer.WaitForNextTickAsync(_disposeCts.Token))
+            {
+                await LoadAsync();
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // The page was closed.
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await _disposeCts.CancelAsync();
+
+        if (_refreshLoop is not null)
+            await _refreshLoop;
+
         _disposeCts.Dispose();
     }
 }

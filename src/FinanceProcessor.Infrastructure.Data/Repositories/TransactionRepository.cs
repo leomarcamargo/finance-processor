@@ -8,41 +8,36 @@ namespace FinanceProcessor.Infrastructure.Data.Repositories;
 public class TransactionRepository(FinanceProcessorContext context)
     : Repository<Transaction>(context), ITransactionRepository
 {
-    public async Task AddRangeAsync(IEnumerable<Transaction> transactions,
-        CancellationToken cancellationToken = default)
-    {
-        await Context.Transactions.AddRangeAsync(transactions, cancellationToken);
-        await Context.SaveChangesAsync(cancellationToken);
-    }
+    public void AddRange(IEnumerable<Transaction> transactions) => Context.Transactions.AddRange(transactions);
 
-    public async Task<(List<Transaction> Items, int TotalCount)> GetPagedAsync(int page,
+    public async Task<(IReadOnlyList<Transaction> Items, int TotalCount)> GetPagedAsync(Guid? fileUploadId,
+        int page,
         int pageSize,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken)
     {
-        var totalCount = await Context.Transactions.CountAsync(cancellationToken);
-        var items = await Context.Transactions
+        var query = Filter(fileUploadId);
+        var totalCount = await query.CountAsync(cancellationToken);
+
+        // Many lines share the same date and time, so the id makes the order, and the pages, deterministic.
+        var items = await query
+            .AsNoTracking()
             .OrderByDescending(x => x.Date)
             .ThenByDescending(x => x.Time)
+            .ThenByDescending(x => x.Id)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .ToListAsync(cancellationToken);
-        
+
         return (items, totalCount);
     }
 
-    public async Task<decimal> GetTotalAmountAsync(CancellationToken cancellationToken = default)
-    {
-        return await Context.Transactions
-            .SumAsync(x => x.Amount, cancellationToken);
-    }
+    public async Task<decimal> GetTotalAmountAsync(Guid? fileUploadId,
+        CancellationToken cancellationToken) =>
+        await Filter(fileUploadId).SumAsync(x => x.Amount, cancellationToken);
 
-    public async Task<int> GetCountAsync(CancellationToken cancellationToken = default)
-    {
-        return await Context.Transactions.CountAsync(cancellationToken);
-    }
+    private IQueryable<Transaction> Filter(Guid? fileUploadId) =>
+        fileUploadId is { } id ? Context.Transactions.Where(x => x.FileUploadId == id) : Context.Transactions;
 
-    public new async Task<List<Transaction>> GetAllAsync(CancellationToken cancellationToken = default)
-    {
-        return await Context.Transactions.ToListAsync(cancellationToken);
-    }
+    public Task<int> GetCountAsync(CancellationToken cancellationToken) =>
+        Context.Transactions.CountAsync(cancellationToken);
 }

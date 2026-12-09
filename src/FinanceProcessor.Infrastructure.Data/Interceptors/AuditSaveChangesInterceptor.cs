@@ -1,51 +1,55 @@
-﻿using Microsoft.EntityFrameworkCore.Diagnostics;
-using Microsoft.EntityFrameworkCore;
 using FinanceProcessor.Domain.Abstractions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 
 namespace FinanceProcessor.Infrastructure.Data.Interceptors;
 
+/// <summary>
+/// Fills the audit columns of every <see cref="Entity"/> and turns a delete into a soft delete: the row is kept with
+/// <see cref="Entity.IsDeleted"/> set, and the query filter hides it from then on.
+/// </summary>
 public class AuditSaveChangesInterceptor : SaveChangesInterceptor
 {
-    public override ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData dbContextEventData,
+    public override ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData,
         InterceptionResult<int> result,
-        CancellationToken cancellationToken = new CancellationToken())
+        CancellationToken cancellationToken = default)
     {
-        if (dbContextEventData.Context == null)
-            return base.SavingChangesAsync(dbContextEventData, result, cancellationToken);
+        if (eventData.Context is not null)
+            Apply(eventData.Context);
 
-        SetAuditData(dbContextEventData.Context);
-
-        return base.SavingChangesAsync(dbContextEventData, result, cancellationToken);
+        return base.SavingChangesAsync(eventData, result, cancellationToken);
     }
 
-    public override InterceptionResult<int> SavingChanges(DbContextEventData dbContextEventData,
+    public override InterceptionResult<int> SavingChanges(DbContextEventData eventData,
         InterceptionResult<int> result)
     {
-        if (dbContextEventData.Context == null)
-            return base.SavingChanges(dbContextEventData, result);
+        if (eventData.Context is not null)
+            Apply(eventData.Context);
 
-        SetAuditData(dbContextEventData.Context);
-
-        return base.SavingChanges(dbContextEventData, result);
+        return base.SavingChanges(eventData, result);
     }
 
-    private static void SetAuditData(DbContext dbContext)
+    private static void Apply(DbContext context)
     {
-        var entries = dbContext.ChangeTracker.Entries()
-            .Where(x => x is
-            {
-                Entity: Entity,
-                State: EntityState.Added or EntityState.Modified
-            });
-        foreach (var entry in entries)
+        var now = DateTimeOffset.UtcNow;
+
+        foreach (var entry in context.ChangeTracker.Entries<Entity>())
         {
-            if (entry.State == EntityState.Added)
+            switch (entry.State)
             {
-                ((Entity)entry.Entity).CreatedAt = DateTime.UtcNow;
-            }
-            else if (entry.State == EntityState.Modified)
-            {
-                ((Entity)entry.Entity).ModifiedAt = DateTime.UtcNow;
+                case EntityState.Added:
+                    entry.Entity.CreatedAt = now;
+                    break;
+
+                case EntityState.Modified:
+                    entry.Entity.ModifiedAt = now;
+                    break;
+
+                case EntityState.Deleted:
+                    entry.State = EntityState.Modified;
+                    entry.Entity.IsDeleted = true;
+                    entry.Entity.ModifiedAt = now;
+                    break;
             }
         }
     }

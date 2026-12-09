@@ -9,6 +9,8 @@
   <ItemGroup>
     <PackageReference Include="Aspire.Hosting.Testing" />
     <PackageReference Include="coverlet.MTP" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.InMemory" />
+    <PackageReference Include="Microsoft.Extensions.Diagnostics.Testing" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit.runner.visualstudio" />
     <PackageReference Include="xunit.v3" />
@@ -19,12 +21,17 @@
     <Using Include="Aspire.Hosting.ApplicationModel" />
     <Using Include="Aspire.Hosting.Testing" />
     <Using Include="Microsoft.Extensions.DependencyInjection" />
+    <Using Include="Microsoft.Extensions.Logging" />
     <Using Include="Xunit" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\FinanceProcessor.AppHost\FinanceProcessor.AppHost.csproj" IsAspireProjectResource="true" />
+    <ProjectReference Include="..\..\src\FinanceProcessor.API\FinanceProcessor.API.csproj" />
     <ProjectReference Include="..\..\src\FinanceProcessor.Application\FinanceProcessor.Application.csproj" />
+    <ProjectReference Include="..\..\src\FinanceProcessor.Infrastructure.Data\FinanceProcessor.Infrastructure.Data.csproj" />
+    <ProjectReference Include="..\..\src\FinanceProcessor.Web\FinanceProcessor.Web.csproj" />
+    <ProjectReference Include="..\..\src\FinanceProcessor.Worker.DataImporter\FinanceProcessor.Worker.DataImporter.csproj" />
   </ItemGroup>
 
 </Project>

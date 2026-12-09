@@ -5,7 +5,7 @@ public static class EndpointExtensions
     public static WebApplication MapEndpoints(this WebApplication app)
     {
         app.MapDashboardEndpoints();
-        app.MapFileUploadEndpoints();
+        app.MapFileEndpoints();
         app.MapTransactionEndpoints();
             
         return app;

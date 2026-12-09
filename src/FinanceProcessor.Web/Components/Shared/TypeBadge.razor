@@ -1,5 +1,8 @@
-<span class="badge @(TransactionTypes.IsIncome(Type) ? "badge-credit" : "badge-debit")">@TransactionTypes.Name(Type)</span>
+@* The API returns the amount with the sign of its type, so the sign tells income from expense. *@
+<span class="badge @(Amount < 0 ? "badge-debit" : "badge-credit")">@TransactionTypes.Name(Type)</span>
 
 @code {
-    [Parameter, EditorRequired] public int Type { get; set; }
+    [Parameter, EditorRequired] public TransactionType Type { get; set; }
+
+    [Parameter, EditorRequired] public decimal Amount { get; set; }
 }

@@ -1,22 +1,21 @@
+using FinanceProcessor.Contracts.Transactions;
+
 namespace FinanceProcessor.Web.Formatting;
 
-/// <summary>Names and nature of the CNAB transaction types.</summary>
+/// <summary>Display names of the CNAB transaction types.</summary>
 public static class TransactionTypes
 {
-    public static string Name(int type) => type switch
+    public static string Name(TransactionType type) => type switch
     {
-        1 => "Debit",
-        2 => "Bank slip",
-        3 => "Financing",
-        4 => "Credit",
-        5 => "Loan receipt",
-        6 => "Sales",
-        7 => "TED receipt",
-        8 => "DOC receipt",
-        9 => "Rent",
-        _ => $"Type {type}"
+        TransactionType.Debit => "Debit",
+        TransactionType.BankSlip => "Bank slip",
+        TransactionType.Financing => "Financing",
+        TransactionType.Credit => "Credit",
+        TransactionType.LoanReceipt => "Loan receipt",
+        TransactionType.Sales => "Sales",
+        TransactionType.TedReceipt => "TED receipt",
+        TransactionType.DocReceipt => "DOC receipt",
+        TransactionType.Rent => "Rent",
+        _ => type.ToString()
     };
-
-    /// <summary>Bank slip (2), financing (3), and rent (9) are expenses; the other types are income.</summary>
-    public static bool IsIncome(int type) => type is not (2 or 3 or 9);
 }

@@ -1,9 +1,10 @@
-﻿using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.EntityFrameworkCore;
+using FinanceProcessor.Domain.Abstractions;
 using FinanceProcessor.Domain.Repositories;
 using FinanceProcessor.Infrastructure.Data.Contexts;
 using FinanceProcessor.Infrastructure.Data.Repositories;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace FinanceProcessor.Infrastructure.Data;
 
@@ -11,33 +12,20 @@ public static class DataServiceExtensions
 {
     extension(IServiceCollection services)
     {
-        public IServiceCollection AddDataServices(IConfiguration configuration,
-            ServiceLifetime serviceLifetime = ServiceLifetime.Singleton)
+        /// <summary>
+        /// Registers the <see cref="FinanceProcessorContext"/>, the repositories, and the unit of work as scoped
+        /// services: one context per request in the API and one per message in the worker.
+        /// </summary>
+        public IServiceCollection AddDataServices(IConfiguration configuration)
         {
-            var connectionString = configuration.GetConnectionString("database");
-            services.AddDbContext<FinanceProcessorContext>(options => options.UseSqlServer(connectionString), serviceLifetime);
+            var connectionString = configuration.GetConnectionString("database")
+                ?? throw new InvalidOperationException("The connection string 'database' is not configured.");
 
-            services.AddRepositories(serviceLifetime);
-            return services;
-        }
+            services.AddDbContext<FinanceProcessorContext>(options => options.UseSqlServer(connectionString));
 
-        private IServiceCollection AddRepositories(ServiceLifetime serviceLifetime = ServiceLifetime.Singleton)
-        {
-            switch (serviceLifetime)
-            {
-                case ServiceLifetime.Transient:
-                    services.AddTransient<IFileUploadRepository, FileUploadRepository>();
-                    services.AddTransient<ITransactionRepository, TransactionRepository>();
-                    break;
-                case ServiceLifetime.Scoped:
-                    services.AddScoped<IFileUploadRepository, FileUploadRepository>();
-                    services.AddScoped<ITransactionRepository, TransactionRepository>();
-                    break;
-                default:
-                    services.AddSingleton<IFileUploadRepository, FileUploadRepository>();
-                    services.AddSingleton<ITransactionRepository, TransactionRepository>();
-                    break;
-            }
+            services.AddScoped<IUnitOfWork, UnitOfWork>();
+            services.AddScoped<IFileUploadRepository, FileUploadRepository>();
+            services.AddScoped<ITransactionRepository, TransactionRepository>();
 
             return services;
         }

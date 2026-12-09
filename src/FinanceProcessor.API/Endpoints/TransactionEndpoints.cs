@@ -1,4 +1,6 @@
-using FinanceProcessor.Application.DTOs;
+using FinanceProcessor.Application.Paging;
+using FinanceProcessor.Application.Mappings;
+using FinanceProcessor.Contracts.Transactions;
 using FinanceProcessor.Domain.Repositories;
 using Asp.Versioning;
 
@@ -20,44 +22,28 @@ public static class TransactionEndpoints
 
         group.MapGet("/", GetTransactions)
             .WithName("GetTransactions")
-            .WithDescription("Get paginated list of all transactions ordered by date and time in descending order. Includes total amount sum of all transactions regardless of page.")
+            .WithDescription("Gets a page of the transactions, the most recent first, with the file and line each one came from, and their total amount. Pass fileId to get only the transactions of one file.")
             .WithSummary("Get transactions")
-            .Produces<PagedTransactionResponseDto>(StatusCodes.Status200OK, contentType: "application/json");
+            .Produces<PagedTransactionResponseDto>(StatusCodes.Status200OK, contentType: "application/json")
+            .ProducesProblem(StatusCodes.Status400BadRequest);
     }
 
-    private static async Task<IResult> GetTransactions(
-        ITransactionRepository transactionRepository,
+    private static async Task<IResult> GetTransactions(ITransactionRepository transactionRepository,
+        Guid? fileId = null,
         int page = 1,
-        int pageSize = 10,
+        int pageSize = PageRequest.DefaultPageSize,
         CancellationToken cancellationToken = default)
     {
-        if (page < 1) page = 1;
-        if (pageSize < 1) pageSize = 10;
-        if (pageSize > 100) pageSize = 100;
+        var pagingErrors = PageRequest.Validate(page, pageSize);
+        if (pagingErrors.Count > 0)
+            return Results.ValidationProblem(pagingErrors);
 
-        var (transactions, totalCount) = await transactionRepository.GetPagedAsync(page, pageSize, cancellationToken);
-        var totalAmount = await transactionRepository.GetTotalAmountAsync(cancellationToken);
+        var (transactions, totalCount) = await transactionRepository.GetPagedAsync(fileId, page, pageSize, cancellationToken);
+        var totalAmount = await transactionRepository.GetTotalAmountAsync(fileId, cancellationToken);
 
-        var items = transactions.Select(t => new TransactionListDto
-        {
-            Type = (int)t.Type,
-            Date = t.Date,
-            Amount = t.Amount,
-            Cpf = t.Cpf,
-            CardNumber = t.CardNumber,
-            Time = t.Time,
-            StoreOwnerName = t.StoreOwnerName,
-            StoreName = t.StoreName
-        }).ToList();
+        var items = transactions.Select(transaction => transaction.ToListDto()).ToList();
 
-        var response = new PagedTransactionResponseDto
-        {
-            Items = items,
-            Page = page,
-            PageSize = pageSize,
-            TotalItems = totalCount,
-            TotalAmount = totalAmount
-        };
+        var response = new PagedTransactionResponseDto(items, page, pageSize, totalCount, totalAmount);
 
         return Results.Ok(response);
     }

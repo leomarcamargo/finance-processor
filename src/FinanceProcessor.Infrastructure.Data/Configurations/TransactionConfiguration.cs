@@ -4,11 +4,14 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace FinanceProcessor.Infrastructure.Data.Configurations;
 
-public class TransactionConfiguration : IEntityTypeConfiguration<Transaction>
+public class TransactionConfiguration : EntityConfiguration<Transaction>
 {
-    public void Configure(EntityTypeBuilder<Transaction> builder)
+    public override void Configure(EntityTypeBuilder<Transaction> builder)
     {
-        builder.HasKey(x => x.Id);
+        base.Configure(builder);
+
+        builder.Property(x => x.LineNumber)
+            .IsRequired();
 
         builder.Property(x => x.Type)
             .IsRequired();
@@ -47,6 +50,14 @@ public class TransactionConfiguration : IEntityTypeConfiguration<Transaction>
             .HasForeignKey(x => x.FileUploadId)
             .OnDelete(DeleteBehavior.Cascade);
 
-        builder.HasIndex(x => x.FileUploadId);
+        // A line of a file is imported only once, even when the import request is delivered twice. Deleted rows do not
+        // count, so the same file can be imported again after it was deleted.
+        builder.HasIndex(x => new { x.FileUploadId, x.LineNumber })
+            .IsUnique()
+            .HasFilter("[IsDeleted] = 0");
+
+        // Matches the order of the transaction list, so a page is read from the index.
+        builder.HasIndex(x => new { x.Date, x.Time, x.Id })
+            .IsDescending(true, true, true);
     }
 }

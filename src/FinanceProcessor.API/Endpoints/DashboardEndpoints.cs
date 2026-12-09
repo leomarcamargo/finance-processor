@@ -1,4 +1,4 @@
-using FinanceProcessor.Application.DTOs;
+using FinanceProcessor.Contracts.Dashboard;
 using FinanceProcessor.Domain.Repositories;
 using Asp.Versioning;
 
@@ -25,23 +25,16 @@ public static class DashboardEndpoints
             .Produces<DashboardStatsDto>(StatusCodes.Status200OK, contentType: "application/json");
     }
 
-    private static async Task<IResult> GetDashboardStatsAsync(
-        IFileUploadRepository fileUploadRepository,
+    private static async Task<IResult> GetDashboardStatsAsync(IFileUploadRepository fileUploadRepository,
         ITransactionRepository transactionRepository,
         CancellationToken cancellationToken = default)
     {
         var totalFiles = await fileUploadRepository.GetCountAsync(cancellationToken);
         var totalTransactions = await transactionRepository.GetCountAsync(cancellationToken);
-        var totalAmount = await transactionRepository.GetTotalAmountAsync(cancellationToken);
+        var totalAmount = await transactionRepository.GetTotalAmountAsync(null, cancellationToken);
         var lastUploadDate = await fileUploadRepository.GetLastUploadDateAsync(cancellationToken);
 
-        var response = new DashboardStatsDto
-        {
-            TotalFiles = totalFiles,
-            TotalTransactions = totalTransactions,
-            TotalAmount = totalAmount,
-            LastUploadDate = lastUploadDate 
-        };
+        var response = new DashboardStatsDto(totalFiles, totalTransactions, totalAmount, lastUploadDate);
 
         return Results.Ok(response);
     }

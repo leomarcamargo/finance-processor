@@ -1,5 +1,6 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using FinanceProcessor.API.Endpoints;
+using FinanceProcessor.API.Middlewares;
 using FinanceProcessor.Infrastructure.Data.Contexts;
 using FinanceProcessor.ServiceDefaults;
 
@@ -9,22 +10,25 @@ public static class AppExtensions
 {
     public static WebApplication UseArchitectures(this WebApplication app)
     {
-        app.UseSwagger();
-        app.UseSwaggerUI(options =>
+        app.UseExceptionHandler();
+        app.UseMiddleware<CorrelationIdMiddleware>();
+
+        // The API description is a development tool; it is not published in other environments.
+        if (app.Environment.IsDevelopment())
         {
-            options.SwaggerEndpoint("/swagger/v1/swagger.json", "FinanceProcessor API v1");
-            options.RoutePrefix = "swagger";
-        });
+            app.UseSwagger();
+            app.UseSwaggerUI(options =>
+            {
+                options.SwaggerEndpoint("/swagger/v1/swagger.json", "FinanceProcessor API v1");
+                options.RoutePrefix = "swagger";
+            });
+        }
 
         app.MapEndpoints();
-
-        // Configure the HTTP request pipeline.
-        app.UseExceptionHandler();
-
-        // Map endpoints
         app.MapDefaultEndpoints();
 
-        // Auto apply migration
+        // Applied on startup only so that whoever clones the project can run it with one command. In a real
+        // environment the migrations are applied as a separate, controlled step.
         using var scope = app.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<FinanceProcessorContext>();
         db.Database.Migrate();

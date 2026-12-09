@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Http.Resilience;
 using Microsoft.Extensions.Logging;
 using OpenTelemetry;
 using OpenTelemetry.Metrics;
@@ -25,14 +26,41 @@ public static class Extensions
 
             builder.Services.AddServiceDiscovery();
 
+            builder.ValidateServiceLifetimes();
+
             builder.Services.ConfigureHttpClientDefaults(http =>
             {
-                // Turn on resilience by default
-                http.AddStandardResilienceHandler();
+                // Resilience for every HttpClient. A request that is not idempotent (POST, PUT, PATCH, DELETE) is never
+                // retried: the server may have handled the first attempt, and an upload stream cannot be sent twice.
+                http.AddStandardResilienceHandler(options =>
+                {
+                    options.Retry.DisableForUnsafeHttpMethods();
+                    options.AttemptTimeout.Timeout = TimeSpan.FromSeconds(30);
+                    options.TotalRequestTimeout.Timeout = TimeSpan.FromSeconds(90);
+
+                    // Must be at least twice the attempt timeout.
+                    options.CircuitBreaker.SamplingDuration = TimeSpan.FromSeconds(60);
+                });
 
                 // Turn on service discovery by default
                 http.AddServiceDiscovery();
             });
+
+            return builder;
+        }
+
+        /// <summary>
+        /// Checks the lifetimes of the registered services in every environment, not only in Development: the
+        /// application does not start when a singleton depends on a scoped service (a captive dependency) or a
+        /// service cannot be built.
+        /// </summary>
+        public IHostApplicationBuilder ValidateServiceLifetimes()
+        {
+            builder.ConfigureContainer(new DefaultServiceProviderFactory(new ServiceProviderOptions
+            {
+                ValidateScopes = true,
+                ValidateOnBuild = true
+            }));
 
             return builder;
         }
@@ -57,7 +85,8 @@ public static class Extensions
                     tracing.AddAspNetCoreInstrumentation()
                         // Uncomment the following line to enable gRPC instrumentation (requires the OpenTelemetry.Instrumentation.GrpcNetClient package)
                         //.AddGrpcClientInstrumentation()
-                        .AddHttpClientInstrumentation();
+                        .AddHttpClientInstrumentation()
+                        .AddSqlClientInstrumentation();
                 });
 
             builder.AddOpenTelemetryExporters();
@@ -96,11 +125,8 @@ public static class Extensions
 
     public static WebApplication MapDefaultEndpoints(this WebApplication app)
     {
-        // Adding health checks endpoints to applications in non-development environments has security implications.
-        // See https://aka.ms/dotnet/aspire/healthchecks for details before enabling these endpoints in non-development environments.
-        if (!app.Environment.IsDevelopment()) 
-            return app;
-
+        // Mapped in every environment, so an orchestrator can probe the application. The responses carry only the
+        // overall status (Healthy, Degraded, or Unhealthy), never the details of a check.
         // All health checks must pass for app to be considered ready to accept traffic after starting
         app.MapHealthChecks("/health");
 

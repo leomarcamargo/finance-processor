@@ -4,6 +4,12 @@ using FinanceProcessor.Infrastructure.Data;
 using FinanceProcessor.ServiceDefaults;
 using FinanceProcessor.Infrastructure.CrossCutting.StorageAccount;
 using Asp.Versioning;
+using System.Text.Json.Serialization;
+using FinanceProcessor.API.Observability;
+using FinanceProcessor.API.Outbox;
+using FinanceProcessor.Infrastructure.Data.Contexts;
+using OpenTelemetry.Metrics;
+using FinanceProcessor.Infrastructure.Core.Correlation;
 using Microsoft.OpenApi;
 
 namespace FinanceProcessor.API.Extensions;
@@ -59,17 +65,33 @@ public static class BuilderExtensions
             }
         });
 
-        // Add application services
-        builder.Services.AddApplicationServices(ServiceLifetime.Scoped);
+        builder.Services.ConfigureHttpJsonOptions(options =>
+            options.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 
-        // Add storage account services
-        builder.Services.AddStorageAccountServices(ServiceLifetime.Scoped);
+        builder.Services.AddApplicationServices();
+        builder.Services.AddStorageAccountServices();
+        builder.Services.AddKafkaProducer(builder.Configuration);
+        builder.Services.AddDataServices(builder.Configuration);
 
-        // Add kafka services
-        builder.Services.AddKafkaServices(builder.Configuration, "transactions-group");
+        // Correlation id of the current request (see CorrelationIdMiddleware).
+        builder.Services.AddScoped<ICorrelationContext, CorrelationContext>();
 
-        // Add data services
-        builder.Services.AddDataServices(builder.Configuration, ServiceLifetime.Scoped);
+        // Transactional outbox: the upload row records whether its import request reached Kafka.
+        builder.Services.AddOptions<OutboxOptions>()
+            .BindConfiguration(OutboxOptions.SectionName)
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+        builder.Services.AddScoped<ImportRequestPublisher>();
+        builder.Services.AddHostedService<PendingImportRequestsPublisher>();
+
+        // Readiness: the API is useful only when it can reach the database and Kafka (the blob client registers its own check).
+        builder.Services.AddHealthChecks()
+            .AddDbContextCheck<FinanceProcessorContext>("database")
+            .AddCheck<KafkaHealthCheck>("kafka");
+
+        builder.Services.AddSingleton<UploadMetrics>();
+        builder.Services.AddOpenTelemetry()
+            .WithMetrics(metrics => metrics.AddMeter(UploadMetrics.MeterName));
 
         return builder;
     }

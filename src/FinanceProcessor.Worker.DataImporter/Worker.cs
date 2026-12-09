@@ -1,107 +1,79 @@
 using Confluent.Kafka;
 using FinanceProcessor.Infrastructure.Core.Messaging;
-using FinanceProcessor.Infrastructure.Core.Messaging.Messages;
-using FinanceProcessor.Infrastructure.Core.Storage;
-using FinanceProcessor.Application.Services;
-using FinanceProcessor.Domain.Repositories;
-using FinanceProcessor.Domain.Entities;
-using FinanceProcessor.Domain.Enums;
-using System.Text.Json;
+using FinanceProcessor.Worker.DataImporter.Importing;
 
 namespace FinanceProcessor.Worker.DataImporter;
 
-public class Worker(ILogger<Worker> logger,
-    IConsumer<string, string> consumer,
-    JsonSerializerOptions jsonOptions,
-    IStorageProvider storageProvider,
-    ICnabService cnabService,
-    IFileUploadRepository fileUploadRepository,
-    ITransactionRepository transactionRepository)
-    : BackgroundService
+/// <summary>
+/// Consumes the import requests one at a time and commits the offset of a message only after it was handled. A crash
+/// or a shutdown in the middle makes Kafka deliver the message again, and the import is idempotent, so a message is
+/// never lost and a file is never imported twice (at-least-once delivery, exactly-once effect).
+/// </summary>
+public sealed partial class Worker(IConsumer<string, string> consumer,
+    ImportMessageProcessor processor,
+    ILogger<Worker> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        // Consume() blocks, so control goes back to the host first.
+        await Task.Yield();
+
         consumer.Subscribe(TopicName.ImportData);
+        LogSubscribed(TopicName.ImportData);
 
-        while (!stoppingToken.IsCancellationRequested)
+        try
         {
-            try
+            while (!stoppingToken.IsCancellationRequested)
             {
-                logger.LogInformation("Waiting for messages on topic {TopicName}", TopicName.ImportData);
+                ConsumeResult<string, string> result;
 
-                var result = consumer.Consume(stoppingToken);
-                var message = JsonSerializer.Deserialize<ImportDataMessage>(result.Message.Value, jsonOptions);
-                if (message is null)
+                try
                 {
-                    logger.LogWarning("Invalid message received from topic {TopicName}", TopicName.ImportData);
+                    result = consumer.Consume(stoppingToken);
+                }
+                catch (ConsumeException ex)
+                {
+                    LogConsumeFailed(ex, ex.Error.Reason);
                     continue;
                 }
 
-                await ProcessCnabFileAsync(message.FileUploadId, stoppingToken);
+                await processor.ProcessAsync(result, stoppingToken);
+
+                try
+                {
+                    consumer.Commit(result);
+                }
+                catch (KafkaException ex)
+                {
+                    // For example, the partition was revoked by a rebalance. The message is delivered again, and the
+                    // import skips a file that is already imported.
+                    LogCommitFailed(ex, result.Offset.Value);
+                }
             }
-            catch (Exception ex)
-            {
-                logger.LogError(ex, "Error processing CNAB import message.");
-            }
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            // Shutting down. The message being handled, if any, was not committed and will be delivered again.
+        }
+        finally
+        {
+            // Leaves the consumer group at once, so its partitions are reassigned without waiting for a timeout.
+            consumer.Close();
+            LogStopped();
         }
     }
 
-    private async Task ProcessCnabFileAsync(Guid fileUploadId, CancellationToken cancellationToken)
-    {
-        // Get file upload record
-        var fileUpload = await fileUploadRepository.GetByIdAsync(fileUploadId, cancellationToken);
-        if (fileUpload is null)
-        {
-            logger.LogWarning("File upload record not found for ID {FileUploadId}", fileUploadId);
-            return;
-        }
+    [LoggerMessage(Level = LogLevel.Information, Message = "Subscribed to {Topic}.")]
+    private partial void LogSubscribed(string topic);
 
-        logger.LogInformation("Processing CNAB file: {FileName}", fileUpload.FileName);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Could not consume a message: {Reason}.")]
+    private partial void LogConsumeFailed(Exception exception,
+        string reason);
 
-        // Download file from blob storage
-        var fileContent = await storageProvider.DownloadFileAsync(fileUpload.BlobPath, "cnab-files", cancellationToken);
-        if (fileContent.Length == 0)
-        {
-            logger.LogWarning("File content is empty for {FileName}", fileUpload.FileName);
-            return;
-        }
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Could not commit offset {Offset}. The message will be delivered again.")]
+    private partial void LogCommitFailed(Exception exception,
+        long offset);
 
-        var fileContentString = System.Text.Encoding.UTF8.GetString(fileContent);
-
-        // Parse valid CNAB lines into transaction data
-        var transactionDataList = cnabService.ParseValidLines(fileContentString);
-        logger.LogInformation("Parsed {RecordCount} valid transactions from {FileName}", transactionDataList.Count, fileUpload.FileName);
-
-        if (transactionDataList.Count == 0)
-        {
-            logger.LogWarning("No valid transactions found in {FileName}", fileUpload.FileName);
-            return;
-        }
-
-        // Convert parsed data to entities
-        var transactions = transactionDataList.Select(td => new Transaction
-        {
-            FileUploadId = fileUploadId,
-            Type = (TransactionType)td.Type,
-            Date = td.Date,
-            Amount = td.Amount * GetSignal(td.Type),
-            Cpf = td.Cpf,
-            CardNumber = td.CardNumber,
-            Time = td.Time,
-            StoreOwnerName = td.StoreOwnerName,
-            StoreName = td.StoreName
-        }).ToList();
-
-        // Insert all transactions
-        await transactionRepository.AddRangeAsync(transactions, cancellationToken);
-        logger.LogInformation("Successfully imported {TransactionCount} transactions from {FileName}", transactions.Count, fileUpload.FileName);
-    }
-
-    private static decimal GetSignal(int type) => type switch
-    {
-        2 => -1m,
-        3 => -1m,
-        9 => -1m,
-        _ => 1m
-    };
+    [LoggerMessage(Level = LogLevel.Information, Message = "The consumer left the group.")]
+    private partial void LogStopped();
 }

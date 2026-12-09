@@ -1,0 +1,13 @@
+<span class="badge @CssClass">@Status</span>
+
+@code {
+    [Parameter, EditorRequired] public FileUploadStatus Status { get; set; }
+
+    private string CssClass => Status switch
+    {
+        FileUploadStatus.Imported => "badge-credit",
+        FileUploadStatus.Failed => "badge-debit",
+        FileUploadStatus.Processing => "badge-info",
+        _ => "badge-neutral"
+    };
+}

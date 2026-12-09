@@ -24,10 +24,18 @@
 {
     <div class="alert alert-error" role="alert">
         <p><strong>The file was rejected.</strong> @_rejection.Message</p>
-        @if (_rejection.Problem is { Errors.Count: > 0 })
+        @if (_rejection.Problem?.Errors is { Count: > 0 })
         {
             <p>Fix the lines below and upload the file again.</p>
         }
+    </div>
+}
+
+@if (_duplicate is not null)
+{
+    <div class="alert alert-error" role="alert">
+        <p><strong>Duplicate file.</strong> @_duplicate.Message</p>
+        <a href="files/@_duplicate.ExistingFileUploadId">View the existing file</a>
     </div>
 }
 
@@ -72,7 +80,7 @@
 {
     <div class="toolbar">
         <h2 class="section-title">Validation errors</h2>
-        <span class="muted">@rejected.Errors.Count @(rejected.Errors.Count == 1 ? "error" : "errors")@(rejected.Errors.Count > MaxErrorsShown ? $", the first {MaxErrorsShown} shown" : null)</span>
+        <span class="muted">@TotalErrors(rejected) @(TotalErrors(rejected) == 1 ? "error" : "errors")@(TotalErrors(rejected) > (rejected.Errors?.Count ?? 0) ? $", the first {(rejected.Errors?.Count ?? 0)} shown" : null)</span>
     </div>
 
     <table class="data-table">
@@ -84,12 +92,12 @@
             </tr>
         </thead>
         <tbody>
-            @foreach (var error in rejected.Errors.Take(MaxErrorsShown))
+            @foreach (var error in rejected.Errors!)
             {
                 <tr>
                     <td data-label="Line" class="numeric">@error.LineNumber</td>
-                    <td data-label="Field"><span class="badge badge-debit">@error.FailedField</span></td>
-                    <td data-label="Error">@error.ErrorMessage</td>
+                    <td data-label="Field"><span class="badge badge-debit">@error.Field</span></td>
+                    <td data-label="Error">@error.Message</td>
                 </tr>
             }
         </tbody>
@@ -113,19 +121,22 @@
 
 @code {
     private const long MaxFileSize = 10 * 1024 * 1024;
-    private const int MaxErrorsShown = 50;
 
     private readonly CancellationTokenSource _disposeCts = new();
     private IBrowserFile? _file;
     private string? _fileError;
     private ApiValidationException? _rejection;
+    private DuplicateFileException? _duplicate;
     private bool _unavailable;
     private bool _uploading;
+
+    private static int TotalErrors(UploadProblemDetails problem) => problem.TotalErrors ?? problem.Errors?.Count ?? 0;
 
     private void OnFileSelected(InputFileChangeEventArgs e)
     {
         _file = e.File;
         _rejection = null;
+        _duplicate = null;
         _unavailable = false;
         _fileError = Validate(e.File);
     }
@@ -151,6 +162,7 @@
 
         _uploading = true;
         _rejection = null;
+        _duplicate = null;
         _unavailable = false;
 
         try
@@ -158,7 +170,7 @@
             await using var stream = _file.OpenReadStream(MaxFileSize, _disposeCts.Token);
             var upload = await Api.UploadFileAsync(stream, _file.Name, _disposeCts.Token);
 
-            Navigation.NavigateTo($"files/{upload.FileUploadId}?uploaded=true");
+            Navigation.NavigateTo($"files/{upload.FileUploadId}");
             return;
         }
         catch (OperationCanceledException) when (_disposeCts.IsCancellationRequested)
@@ -168,6 +180,10 @@
         catch (ApiValidationException ex)
         {
             _rejection = ex;
+        }
+        catch (DuplicateFileException ex)
+        {
+            _duplicate = ex;
         }
         catch (Exception ex)
         {

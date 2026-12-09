@@ -1,5 +1,6 @@
-using FinanceProcessor.Application.Services;
+using FinanceProcessor.Application.Cnab;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace FinanceProcessor.Application;
 
@@ -7,20 +8,10 @@ public static class ApplicationServiceExtensions
 {
     extension(IServiceCollection services)
     {
-        public IServiceCollection AddApplicationServices(ServiceLifetime serviceLifetime = ServiceLifetime.Singleton)
+        public IServiceCollection AddApplicationServices()
         {
-            switch (serviceLifetime)
-            {
-                case ServiceLifetime.Transient:
-                    services.AddTransient<ICnabService, CnabService>();
-                    break;
-                case ServiceLifetime.Scoped:
-                    services.AddScoped<ICnabService, CnabService>();
-                    break;
-                default:
-                    services.AddSingleton<ICnabService, CnabService>();
-                    break;
-            }
+            services.TryAddSingleton(TimeProvider.System);
+            services.AddSingleton<ICnabService, CnabService>();
 
             return services;
         }
